@@ -1,0 +1,55 @@
+export const views = ['worlds', 'studio', 'cercle', 'resale', 'invitations'] as const;
+export type View = typeof views[number];
+export const labels: Record<View, string> = {
+  worlds: 'Les Univers', studio: 'Studio de looks', cercle: 'Le Cercle', resale: 'La Revente', invitations: 'Les Invitations'
+};
+export const worlds = [
+  ['vintage', 'Les Archives · Vintage', 'Des pièces choisies pour leur histoire.'],
+  ['selection', 'La Sélection · Contemporain', 'Un regard sur le vestiaire contemporain.'],
+  ['signature', 'La Signature', 'Les créations de la Maison Marquina.']
+] as const;
+
+export function esc(value: unknown) {
+  return String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
+}
+export function httpsUrl(value: string) {
+  try {
+    const url = new URL(value);
+    if (url.protocol === 'https:' && !url.username && !url.password) return url.href;
+  } catch { /* Invalid URL. */ }
+  return '';
+}
+export const button = (title: string) => '<button>' + esc(title) + '</button>';
+export const link = (url: string, title: string, top = false) =>
+  '<a class="action" href="' + esc(url) + '"' + (top ? ' target="_top"' : '') + '>' + esc(title) + '</a>';
+export const field = (title: string, name: string, type = 'text', attrs = 'required') =>
+  '<label>' + esc(title) + '<input name="' + name + '" type="' + type + '" ' + attrs + '></label>';
+export const form = (action: string, content: string, csrf?: string, values: Record<string, string> = {}) =>
+  '<form method="post"><input type="hidden" name="action" value="' + esc(action) + '">' +
+  (csrf ? '<input type="hidden" name="_csrf" value="' + esc(csrf) + '">' : '') +
+  Object.entries(values).map(([k, v]) => '<input type="hidden" name="' + k + '" value="' + esc(v) + '">').join('') + content + '</form>';
+
+export function photo(url: string | null, title: string) {
+  const safe = url && httpsUrl(url);
+  return safe ? '<img loading="lazy" src="' + esc(safe) + '" alt="' + esc(title) + '">' : '';
+}
+export function layout(origin: string, title: string, content: string, nav?: string, current?: View, notice?: string) {
+  return '<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<meta name="referrer" content="no-referrer"><title>' + esc(title) + ' · Atelier Marquina</title><link rel="stylesheet" href="' +
+    esc(origin) + '/atelier.css"></head><body><main><header><p class="eyebrow">Maison Marquina / Espace membres</p><h1>' + esc(title) +
+    '</h1></header>' + (nav ? '<nav aria-label="Sections de l’Atelier">' + views.map(view =>
+      '<a href="' + esc(nav + '/' + view) + '"' + (view === current ? ' aria-current="page"' : '') + '>' + labels[view] + '</a>').join('') + '</nav>' : '') +
+    (notice ? '<p class="notice" role="status">' + esc(notice) + '</p>' : '') + content + '</main></body></html>';
+}
+
+export interface Piece { id: string; title: string; description: string; photo_url: string; world: string }
+export interface LookItem { title: string; image: string | null; url?: string }
+export function pieceCard(piece: Piece) {
+  return '<article>' + photo(piece.photo_url, piece.title) + '<h3>' + esc(piece.title) + '</h3><p>' + esc(piece.description) + '</p></article>';
+}
+export function lookItems(items: LookItem[]) {
+  return '<ul class="items">' + items.map(item => {
+    const url = item.url && httpsUrl(item.url);
+    return '<li>' + photo(item.image, item.title) + (url ? link(url, item.title, true) : esc(item.title)) + '</li>';
+  }).join('') + '</ul>';
+}

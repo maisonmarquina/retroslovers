@@ -1,0 +1,146 @@
+import { createHmac, randomUUID } from 'node:crypto';
+import type { AddressInfo } from 'node:net';
+import type { Server } from 'node:http';
+import { Pool } from 'pg';
+import Stripe from 'stripe';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createApp } from '../src/app.js';
+import { readConfig } from '../src/config.js';
+import { migrate } from '../src/db.js';
+import { formToken, tokenHash } from '../src/security.js';
+import { createServices } from '../src/services.js';
+
+const connectionString = process.env.TEST_DATABASE_URL;
+describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
+  const schema = 'test_' + randomUUID().replaceAll('-', '');
+  let admin: Pool;
+  let db: Pool;
+  let server: Server;
+  let url: string;
+  const config = readConfig({ DEV_FAKE_EXTERNALS: '1' });
+  const emails: { email: string; url: string }[] = [];
+  beforeAll(async () => {
+    admin = new Pool({ connectionString });
+    await admin.query('CREATE SCHEMA ' + schema);
+    db = new Pool({ connectionString, options: '-c search_path=' + schema });
+    await migrate(db);
+    await migrate(db);
+    server = await new Promise<Server>(resolve => {
+      const services = createServices(config);
+      services.mail.invite = async (email, inviteUrl) => { emails.push({ email, url: inviteUrl }); };
+      const listener = createApp(db, config, services).listen(0, '127.0.0.1', () => resolve(listener));
+    });
+    url = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
+  });
+  afterAll(async () => {
+    if (server) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    if (db) await db.end();
+    if (admin) {
+      await admin.query('DROP SCHEMA IF EXISTS ' + schema + ' CASCADE');
+      await admin.end();
+    }
+  });
+  async function request(path: string, body?: Record<string, string> | URLSearchParams) {
+    const response = await fetch(url + path, body ? { method: 'POST', body: new URLSearchParams(body) } : undefined);
+    return { status: response.status, html: await response.text() };
+  }
+  const post = (member: string, view: string, body: Record<string, string>) =>
+    request('/dev/' + member + '/' + view, { ...body, _csrf: formToken(config.clientSecret, member) });
+  const image = 'https://example.test/vintage.jpg';
+  const publish = (member: string, title: string, world = 'vintage') =>
+    post(member, 'worlds', { action: 'piece', title, photo: image, world });
+  const signed = (id: string) => {
+    const q = { logged_in_customer_id: id, path_prefix: config.prefix, shop: config.shop, timestamp: String(Math.floor(Date.now() / 1000)) };
+    return new URLSearchParams({ ...q, signature: createHmac('sha256', config.clientSecret)
+      .update(Object.entries(q).map(([key, value]) => key + '=' + value).join('')).digest('hex') });
+  };
+
+  it('authenticates proxy requests, verifies form CSRF, and enforces Maison-only Signature in app and DB', async () => {
+    expect((await request('/health')).html).toBe('ok');
+    expect((await request('/proxy/worlds')).status).toBe(401);
+    expect((await request('/proxy/studio?' + signed(''))).html).toContain('Se connecter');
+    const path = '/proxy/worlds?' + signed('11');
+    expect((await request(path)).html).toContain('Publier une pièce');
+    expect((await request(path, { action: 'piece' })).status).toBe(403);
+    expect((await request(path, { action: 'piece', _csrf: formToken(config.clientSecret, '11'), world: 'vintage', title: 'Manteau', photo: image })).html).toContain('Pièce publiée.');
+    expect((await publish('11', 'Faute', 'signature')).status).toBe(403);
+    expect((await publish('3', 'Maison', 'signature')).status).toBe(200);
+    expect((await publish('11', 'Jupe', 'selection')).status).toBe(200);
+    await expect(db.query("INSERT INTO pieces (owner_id,world,title,description,photo_url) VALUES ('11','signature','test','','x')"))
+      .rejects.toMatchObject({ code: '23514' });
+    const { rows } = await db.query("SELECT world FROM pieces WHERE title IN ('Manteau','Maison','Jupe') ORDER BY world");
+    expect(rows).toEqual([{ world: 'selection' }, { world: 'signature' }, { world: 'vintage' }]);
+  });
+
+  it('composes a look from the member’s own pieces and shop products, then shares and unshares it', async () => {
+    await publish('21', 'Veste studio');
+    await publish('22', 'Autre veste');
+    const { rows } = await db.query("SELECT id,owner_id FROM pieces WHERE owner_id IN ('21','22') ORDER BY owner_id");
+    const submit = (id: string) => request('/dev/21/studio', new URLSearchParams([
+      ['action', 'look'], ['_csrf', formToken(config.clientSecret, '21')], ['title', 'Soirée'],
+      ['items', 'piece:' + id], ['items', 'product:demo-jacket'], ['shared', 'on']
+    ]));
+    expect((await submit(rows[1].id)).status).toBe(400);
+    const look = await submit(rows[0].id);
+    expect(look.html).toContain('Look enregistré.');
+    const shared = look.html.match(/\/looks\/[a-f0-9-]{36}/)![0];
+    expect((await request(shared)).html).toContain('Veste Atelier');
+    const id = shared.split('/').at(-1)!;
+    expect((await post('22', 'studio', { action: 'share', look: id, shared: '0' })).status).toBe(404);
+    expect((await post('21', 'studio', { action: 'share', look: id, shared: '0' })).status).toBe(200);
+    expect((await request(shared)).status).toBe(404);
+  });
+
+  it('follows and unfollows a member and renders their pieces in the Cercle', async () => {
+    await publish('31', 'Bottines du Cercle');
+    expect((await request('/dev/32/cercle')).html).not.toContain('Bottines du Cercle');
+    expect((await post('32', 'cercle', { action: 'follow', member: '31' })).html).toContain('Bottines du Cercle');
+    expect((await post('32', 'cercle', { action: 'unfollow', member: '31' })).html).not.toContain('Bottines du Cercle');
+  });
+
+  it('onboards sellers and prevents double checkout; expired Stripe sessions release, paid sessions sell', async () => {
+    await publish('41', 'Sac revente');
+    const { rows: [piece] } = await db.query("SELECT id FROM pieces WHERE owner_id='41'");
+    const list = () => post('41', 'resale', { action: 'list', piece: piece.id, price: '25.50' });
+    expect((await list()).status).toBe(409);
+    expect((await post('41', 'resale', { action: 'onboard' })).html).toContain('Continuer sur Stripe');
+    expect((await list()).html).toContain('Annonce publiée.');
+    const { rows: [listing] } = await db.query('SELECT * FROM listings WHERE piece_id=$1', [piece.id]);
+    expect(listing.price_cents).toBe(2550);
+    const buy = (id: string) => post(id, 'resale', { action: 'buy', listing: listing.id });
+    const attempts = await Promise.all([buy('42'), buy('43')]);
+    expect(attempts.map(a => a.status).sort()).toEqual([200, 409]);
+    const session = (await db.query('SELECT session_id FROM listings WHERE id=$1', [listing.id])).rows[0].session_id;
+    const body = JSON.stringify({ type: 'checkout.session.expired', data: { object: { id: session } } });
+    const headers = { 'Content-Type': 'application/json', 'Stripe-Signature': 'wrong' };
+    expect((await fetch(url + '/webhooks/stripe', { method: 'POST', body, headers })).status).toBe(400);
+    headers['Stripe-Signature'] = new Stripe(config.stripeKey).webhooks.generateTestHeaderString({ payload: body, secret: config.stripeWebhook });
+    expect((await fetch(url + '/webhooks/stripe', { method: 'POST', body, headers })).status).toBe(200);
+    const next = await buy('42');
+    const checkout = next.html.match(/\/dev\/checkout\/cs_fake_[a-f0-9-]{36}/)![0];
+    expect((await request(checkout, { action: 'pay' })).html).toContain('Paiement confirmé');
+    expect((await request('/dev/41/resale')).html).toContain('Vendue');
+    expect((await buy('43')).status).toBe(409);
+  });
+
+  it('sends personal invitations, enforces rate/expiry/single-use and creates a Shopify customer and follow', async () => {
+    const send = (email: string) => post('51', 'invitations', { action: 'invite', email });
+    expect((await send('ami@example.test')).html).toContain('Invitation envoyée.');
+    expect(emails[0].email).toBe('ami@example.test');
+    const path = new URL(emails[0].url).pathname;
+    expect((await request(path)).html).toContain('Votre invitation');
+    const accept = { action: 'accept', first: 'Camille', last: 'Martin', email: 'ami@example.test' };
+    expect((await request(path, { ...accept, email: 'different@example.test' })).status).toBe(400);
+    const accepted = await Promise.all([request(path, accept), request(path, accept)]);
+    expect(accepted.map(r => r.status).sort()).toEqual([200, 410]);
+    expect(accepted.find(r => r.status === 200)!.html).toContain('Invitation acceptée.');
+    const { rows: [member] } = await db.query("SELECT shopify_id FROM members WHERE display_name='Camille Martin'");
+    expect(member.shopify_id).toMatch(/^\d+$/);
+    expect((await db.query('SELECT 1 FROM follows WHERE follower_id=$1 AND followed_id=$2', [member.shopify_id, '51'])).rowCount).toBe(1);
+    for (let i = 1; i < 5; i++) expect((await send('friend' + i + '@example.test')).status).toBe(200);
+    expect((await send('blocked@example.test')).status).toBe(429);
+    const expired = new URL(emails[4].url).pathname;
+    await db.query("UPDATE invites SET expires_at=now()-interval '1 second' WHERE token_hash=$1", [tokenHash(expired.split('/').at(-1)!)]);
+    expect((await request(expired)).status).toBe(410);
+  });
+});

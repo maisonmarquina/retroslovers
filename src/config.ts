@@ -1,0 +1,42 @@
+export interface Config {
+  fake: boolean;
+  origin: string;
+  shop: string;
+  prefix: string;
+  clientId: string;
+  clientSecret: string;
+  legacyAccounts: boolean;
+  maisonId: string;
+  feeBps: number;
+  stripeKey: string;
+  stripeWebhook: string;
+  resendKey: string;
+  resendFrom: string;
+  sellerCountry: string;
+}
+
+export function readConfig(env = process.env): Config {
+  const fake = env.DEV_FAKE_EXTERNALS === '1';
+  if (fake && env.NODE_ENV === 'production') throw new Error('Fake externals are disabled in production');
+  const required = (name: string, fakeValue = '') => {
+    const value = env[name] || (fake ? fakeValue : '');
+    if (!value) throw new Error(name + ' required');
+    return value;
+  };
+  const origin = new URL(required('PUBLIC_URL', 'http://localhost:3000'));
+  const shop = env.SHOPIFY_SHOP || '7v4n16-xg.myshopify.com';
+  const feeBps = Number(env.PLATFORM_FEE_BPS ?? '500');
+  const sellerCountry = env.STRIPE_SELLER_COUNTRY || 'FR';
+  if ((!fake && origin.protocol !== 'https:') || !/^https?:$/.test(origin.protocol) ||
+    !/^[a-z0-9-]+\.myshopify\.com$/.test(shop) || !Number.isInteger(feeBps) ||
+    feeBps < 0 || feeBps > 3000 || !/^[A-Z]{2}$/.test(sellerCountry)) throw new Error('Invalid service configuration');
+  return { fake, origin: origin.origin, shop, prefix: '/apps/atelier',
+    clientId: required('SHOPIFY_CLIENT_ID', 'local'),
+    clientSecret: required('SHOPIFY_CLIENT_SECRET', 'atelier-local-only'),
+    maisonId: env.MAISON_CUSTOMER_ID || (fake ? '3' : ''), legacyAccounts: env.SHOPIFY_LEGACY_ACCOUNTS === '1',
+    feeBps, sellerCountry,
+    stripeKey: required('STRIPE_SECRET_KEY', 'sk_test_fake'),
+    stripeWebhook: required('STRIPE_WEBHOOK_SECRET', 'whsec_fake'),
+    resendKey: required('RESEND_API_KEY', 'fake'),
+    resendFrom: required('RESEND_FROM', 'Atelier <atelier@example.test>') };
+}

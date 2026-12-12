@@ -1,0 +1,39 @@
+services:
+  - type: web
+    name: atelier-marquina
+    runtime: node
+    plan: starter
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm run migrate && npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: 20.20.2
+      - key: NODE_ENV
+        value: production
+      - key: PUBLIC_URL
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: SHOPIFY_SHOP
+        value: 7v4n16-xg.myshopify.com
+      - key: SHOPIFY_CLIENT_ID
+        sync: false
+      - key: SHOPIFY_CLIENT_SECRET
+        sync: false
+      - key: MAISON_CUSTOMER_ID
+        sync: false
+      - key: SHOPIFY_LEGACY_ACCOUNTS
+        value: "0"
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: STRIPE_SELLER_COUNTRY
+        value: FR
+      - key: PLATFORM_FEE_BPS
+        value: "500"
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM
+        sync: false
