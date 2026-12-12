@@ -289,9 +289,10 @@ function approvalEmail_(props) {
 }
 
 function webUrl_() {
-  const url = ScriptApp.getService().getUrl();
-  if (!url || !/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(url)) {
-    throw new Error('Deploy Apps Script as a web app before running setup or requesting approval.');
+  const configured = str_(PropertiesService.getScriptProperties().getProperty('WEB_APP_URL'));
+  const url = configured || ScriptApp.getService().getUrl();
+  if (!url || !/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url)) {
+    throw new Error('Add WEB_APP_URL in Script Properties with the deployed web app URL ending in /exec.');
   }
   return url;
 }
