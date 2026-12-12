@@ -267,8 +267,10 @@
   padding-block: 1.1rem;
 }
 
-.atelier-world-links--shortcuts .atelier-world--signature {
-  border-color: transparent;
+.atelier-world--signature.gradient,
+.atelier-world-tabs--signature.gradient,
+.atelier-world-hero--signature.gradient {
+  background-attachment: scroll;
 }
 
 .atelier-world-links--shortcuts small {
@@ -413,8 +415,9 @@
   bottom: 1.8rem;
   left: 1.8rem;
   padding: 0.55rem 0.8rem;
-  background: #ecd8cf;
-  color: var(--atelier-burgundy);
+  border: 1px solid var(--color-border);
+  background: rgb(var(--color-background));
+  color: inherit;
   font-size: 0.8rem;
 }
 
@@ -521,7 +524,7 @@
 }
 
 .atelier-world-tabs--signature {
-  background: #f5ebdc;
+  border-color: var(--color-border);
 }
 
 .atelier-world-hero--signature .atelier-world-hero__grid {
@@ -534,12 +537,19 @@
 
 .atelier-world-hero--signature .atelier-action {
   margin-top: 2.5rem;
+  border: 1px solid var(--color-border);
+  background: transparent;
+  color: inherit;
+}
+
+.atelier-world-hero--signature .atelier-action:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
 }
 
 .atelier-world-hero__frame {
   padding: 1.4rem;
   border: 1px solid var(--color-border);
-  background: #f5ebdc;
 }
 
 .atelier-world-hero__frame img {

@@ -91,14 +91,14 @@
         },
         "scheme-8": {
           "settings": {
-            "background": "#ECD8CF",
-            "background_gradient": "",
-            "text": "#64222F",
-            "button": "#64222F",
-            "button_label": "#FFF8F0",
-            "secondary_button_label": "#64222F",
-            "shadow": "#231F1D",
-            "border": "#73532F"
+            "background": "#DDF2F3",
+            "background_gradient": "linear-gradient(180deg, #DDF2F3 0%, #C8E8EA 100%)",
+            "text": "#5E3B22",
+            "button": "#5E3B22",
+            "button_label": "#DDF2F3",
+            "secondary_button_label": "#5E3B22",
+            "shadow": "#5E3B22",
+            "border": "#5E3B22"
           }
         }
       },
