@@ -6,6 +6,21 @@
         assign title = block.settings.title | default: collection.title
         assign link = collection.url | default: block.settings.link | default: routes.collections_url
         assign image = collection.image
+        assign default_photo = ''
+        case block.settings.default_photo
+          when 'vintage'
+            assign default_photo = 'atelier-vintage.jpg'
+            assign photo_width = 1312
+            assign photo_height = 2048
+          when 'selection'
+            assign default_photo = 'atelier-selection.jpg'
+            assign photo_width = 2048
+            assign photo_height = 1365
+          when 'signature'
+            assign default_photo = 'atelier-signature.jpg'
+            assign photo_width = 1024
+            assign photo_height = 768
+        endcase
       -%}
       <li {{ block.shopify_attributes }}>
         <a class="atelier-collections__card link link--text focus-inset color-{{ block.settings.color_scheme }} gradient" href="{{ link }}">
@@ -19,6 +34,16 @@
                   widths: '240, 360, 540, 720, 900',
                   sizes: '(min-width: 750px) 33vw, 100vw'
               }}
+            {%- elsif default_photo != blank -%}
+              <img
+                src="{{ default_photo | asset_img_url: '600x' }}"
+                srcset="{{ default_photo | asset_img_url: '360x' }} 360w, {{ default_photo | asset_img_url: '600x' }} 600w, {{ default_photo | asset_img_url: '900x' }} 900w"
+                sizes="(min-width: 750px) 33vw, 100vw"
+                alt=""
+                width="{{ photo_width }}"
+                height="{{ photo_height }}"
+                loading="lazy"
+              >
             {%- else -%}
               {%- assign placeholder = 'collection-apparel-' | append: forloop.index -%}
               {{ placeholder | placeholder_svg_tag: 'placeholder-svg' }}
@@ -113,6 +138,18 @@
           "type": "collection",
           "id": "collection",
           "label": "Collection"
+        },
+        {
+          "type": "select",
+          "id": "default_photo",
+          "label": "Photo when the collection has no image",
+          "options": [
+            { "value": "none", "label": "Generic placeholder" },
+            { "value": "vintage", "label": "Vintage" },
+            { "value": "selection", "label": "Selection" },
+            { "value": "signature", "label": "Signature" }
+          ],
+          "default": "none"
         },
         {
           "type": "text",

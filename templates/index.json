@@ -27,6 +27,7 @@
         "button"
       ],
       "settings": {
+        "use_atelier_photo": true,
         "image_overlay_opacity": 0,
         "image_height": "large",
         "desktop_content_position": "bottom-center",
@@ -46,6 +47,7 @@
           "type": "collection",
           "settings": {
             "collection": "vintage",
+            "default_photo": "vintage",
             "title": "Vintage",
             "description": "One-of-a-kind pieces from the ’70s to the ’90s.",
             "link": "/collections/vintage",
@@ -56,6 +58,7 @@
           "type": "collection",
           "settings": {
             "collection": "selection",
+            "default_photo": "selection",
             "title": "Selection",
             "description": "Contemporary pieces, new with tags.",
             "link": "/collections/selection",
@@ -66,6 +69,7 @@
           "type": "collection",
           "settings": {
             "collection": "signature",
+            "default_photo": "signature",
             "title": "Signature",
             "description": "Our own label. Coming soon.",
             "link": "/collections/signature",
