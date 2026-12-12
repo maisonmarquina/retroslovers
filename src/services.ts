@@ -124,7 +124,7 @@ export function createServices(config: Config): { shopify: Shopify; payment: Pay
           method: 'POST',
           headers: { Authorization: 'Bearer ' + config.resendKey, 'Content-Type': 'application/json' },
           body: JSON.stringify({ from: config.resendFrom, to: [email], subject: 'Votre invitation à l’Atelier Marquina',
-            text: 'Un membre vous invite à rejoindre l’Atelier Marquina. Ce lien personnel expire dans sept jours : ' + url }),
+            text: 'Une amie vous invite à découvrir le vestiaire féminin de l’Atelier Marquina. Ce lien personnel expire dans sept jours : ' + url }),
           signal: AbortSignal.timeout(10000)
         });
         if (!response.ok) throw new Error('Resend rejected the invitation');

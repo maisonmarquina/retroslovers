@@ -1,12 +1,14 @@
+import { categories, sizes } from './catalog.js';
+
 export const views = ['worlds', 'studio', 'cercle', 'resale', 'invitations'] as const;
 export type View = typeof views[number];
 export const labels: Record<View, string> = {
   worlds: 'Les Univers', studio: 'Studio de looks', cercle: 'Le Cercle', resale: 'La Revente', invitations: 'Les Invitations'
 };
 export const worlds = [
-  ['vintage', 'Les Archives · Vintage', 'Des pièces choisies pour leur histoire.'],
-  ['selection', 'La Sélection · Contemporain', 'Un regard sur le vestiaire contemporain.'],
-  ['signature', 'La Signature', 'Les créations de la Maison Marquina.']
+  ['vintage', 'Les Archives · Vintage', 'Des pièces femme choisies pour leur histoire.'],
+  ['selection', 'La Sélection · Contemporain', 'Un regard sur le vestiaire féminin contemporain.'],
+  ['signature', 'La Signature', 'Les créations de la Maison Marquina pour le vestiaire féminin.']
 ] as const;
 
 export function esc(value: unknown) {
@@ -24,6 +26,14 @@ export const link = (url: string, title: string, top = false) =>
   '<a class="action" href="' + esc(url) + '"' + (top ? ' target="_top"' : '') + '>' + esc(title) + '</a>';
 export const field = (title: string, name: string, type = 'text', attrs = 'required') =>
   '<label>' + esc(title) + '<input name="' + name + '" type="' + type + '" ' + attrs + '></label>';
+export function classificationFields() {
+  const select = (title: string, name: string, options: [string, string][]) =>
+    '<label>' + title + '<select name="' + name + '" required><option value="">Choisir</option>' +
+    options.map(([value, label]) => '<option value="' + esc(value) + '">' + esc(label) + '</option>').join('') + '</select></label>';
+  return select('Catégorie femme', 'category', Object.entries(categories)) +
+    select('Taille femme', 'size', sizes.map(size => [size, size])) +
+    '<p>Vêtements : FR 34 à 46 ou XS à XL. Chaussures : FR 34 à 46. Sacs, accessoires et bijoux : taille unique.</p>';
+}
 export const form = (action: string, content: string, csrf?: string, values: Record<string, string> = {}) =>
   '<form method="post"><input type="hidden" name="action" value="' + esc(action) + '">' +
   (csrf ? '<input type="hidden" name="_csrf" value="' + esc(csrf) + '">' : '') +
@@ -42,10 +52,15 @@ export function layout(origin: string, title: string, content: string, nav?: str
     (notice ? '<p class="notice" role="status">' + esc(notice) + '</p>' : '') + content + '</main></body></html>';
 }
 
-export interface Piece { id: string; title: string; description: string; photo_url: string; world: string }
+export interface Classification { category: keyof typeof categories | null; size: string | null }
+export interface Piece extends Classification { id: string; title: string; description: string; photo_url: string; world: string }
 export interface LookItem { title: string; image: string | null; url?: string }
+export function classificationLabel({ category, size }: Classification) {
+  return category && size ? '<p>' + esc(categories[category] + ' · ' + size) + '</p>' : '';
+}
 export function pieceCard(piece: Piece) {
-  return '<article>' + photo(piece.photo_url, piece.title) + '<h3>' + esc(piece.title) + '</h3><p>' + esc(piece.description) + '</p></article>';
+  return '<article>' + photo(piece.photo_url, piece.title) + '<h3>' + esc(piece.title) + '</h3>' +
+    classificationLabel(piece) + '<p>' + esc(piece.description) + '</p></article>';
 }
 export function lookItems(items: LookItem[]) {
   return '<ul class="items">' + items.map(item => {

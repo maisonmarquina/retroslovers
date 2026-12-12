@@ -1,9 +1,10 @@
 import type { Pool } from 'pg';
+import { validClassification } from './catalog.js';
 import type { Config } from './config.js';
 import { transaction } from './db.js';
 import { canPost, inviteToken, memberId, platformFee, tokenHash, uuid } from './security.js';
 import type { Mail, Payment, Shopify } from './services.js';
-import { button, esc, field, form, httpsUrl, link, lookItems, pieceCard, worlds, type LookItem, type Piece, type View } from './ui.js';
+import { button, classificationFields, classificationLabel, esc, field, form, httpsUrl, link, lookItems, pieceCard, worlds, type Classification, type LookItem, type Piece, type View } from './ui.js';
 
 export class HttpError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -14,6 +15,12 @@ const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const text = (input: unknown, max: number) => typeof input === 'string' && input.trim().length <= max ? input.trim() : '';
 const required = (input: unknown, max: number) => { const value = text(input, max); if (!value) throw invalid(); return value; };
 const getId = (input: unknown) => { const value = required(input, 36); if (!uuid.test(value)) throw invalid(); return value; };
+function classification(body: Record<string, unknown>) {
+  const category = text(body.category, 20);
+  const size = text(body.size, 20);
+  if (!validClassification(category, size)) throw invalid('Choisissez une catégorie femme et une taille adaptée.');
+  return { category, size };
+}
 const section = (title: string, content: string) => '<section><h2>' + esc(title) + '</h2>' + content + '</section>';
 const cards = <T>(rows: T[], render: (row: T) => string) => rows.length ? '<div class="grid">' + rows.map(render).join('') + '</div>' : '<p>Rien à afficher pour le moment.</p>';
 
@@ -39,7 +46,7 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail }: Se
       if (!member) return collections;
       const selector = '<label>Univers<select name="world">' + worlds.filter(([world]) => canPost(world, id === config.maisonId))
         .map(([world, label]) => '<option value="' + world + '">' + label + '</option>').join('') + '</select></label>';
-      return collections + section('Publier une pièce', editor('piece', selector + field('Titre', 'title', 'text', 'required maxlength="100"') +
+      return collections + section('Publier une pièce femme', editor('piece', selector + classificationFields() + field('Titre', 'title', 'text', 'required maxlength="100"') +
         field('Lien HTTPS de la photo', 'photo', 'url', 'required maxlength="2048"') +
         '<label>Description<textarea name="description" maxlength="1000"></textarea></label>' + button('Publier')));
     }
@@ -52,7 +59,7 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail }: Se
       ]);
       const options = [...pieces.rows.map(p => ({ id: 'piece:' + p.id, title: p.title })), ...products.map(p => ({ id: 'product:' + p.id, title: p.title }))];
       return section('Composer un look', editor('look', field('Nom du look', 'title', 'text', 'required maxlength="100"') +
-        '<fieldset><legend>Vos pièces et la boutique · 12 maximum</legend>' + options.map(p =>
+        '<fieldset><legend>Vos pièces et le vestiaire femme de la boutique · 12 maximum</legend>' + options.map(p =>
           '<label class="check"><input type="checkbox" name="items" value="' + esc(p.id) + '">' + esc(p.title) + '</label>').join('') +
         '</fieldset><label class="check"><input type="checkbox" name="shared">Créer un lien de partage public</label>' + button('Enregistrer le look'))) +
         section('Vos looks', cards(saved.rows, look => '<article><h3>' + esc(look.title) + '</h3>' + lookItems(look.items) +
@@ -67,7 +74,7 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail }: Se
         db.query<Piece & { display_name: string }>(`SELECT p.*, m.display_name FROM pieces p JOIN follows f ON f.followed_id=p.owner_id
           JOIN members m ON m.shopify_id=p.owner_id WHERE f.follower_id=$1 ORDER BY p.created_at DESC LIMIT 40`, [id])
       ]);
-      return section('Fil de vos proches', cards(feed.rows, piece => '<div><p>' + esc(piece.display_name) + '</p>' + pieceCard(piece) + '</div>')) +
+      return section('Fil de vos amies', cards(feed.rows, piece => '<div><p>' + esc(piece.display_name) + '</p>' + pieceCard(piece) + '</div>')) +
         section('Les membres', cards(friends.rows, friend => '<article><h3>' + esc(friend.display_name) + '</h3>' +
           editor(friend.following ? 'unfollow' : 'follow', button(friend.following ? 'Ne plus suivre' : 'Suivre'), { member: friend.shopify_id }) + '</article>'));
     }
@@ -75,22 +82,23 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail }: Se
       const [pieces, listings] = await Promise.all([
         db.query<Piece>(`SELECT p.* FROM pieces p WHERE p.owner_id=$1 AND NOT p.maison
           AND NOT EXISTS (SELECT 1 FROM listings l WHERE l.piece_id=p.id) ORDER BY p.created_at DESC LIMIT 100`, [id]),
-        db.query<{ id: string; seller_id: string; price_cents: number; state: string; title: string }>(
-          'SELECT l.*, p.title FROM listings l JOIN pieces p ON p.id=l.piece_id ORDER BY (l.state=\'available\') DESC, p.created_at DESC LIMIT 75')
+        db.query<Classification & { id: string; seller_id: string; price_cents: number; state: string; title: string }>(
+          'SELECT l.*, p.title, p.category, p.size FROM listings l JOIN pieces p ON p.id=l.piece_id ORDER BY (l.state=\'available\') DESC, p.created_at DESC LIMIT 75')
       ]);
-      return section('Paiements vendeurs', editor('onboard', button(member.stripe_account ? 'Reprendre la configuration Stripe' : 'Configurer Stripe Connect'))) +
-        section('Mettre une pièce en vente', pieces.rows.length ? editor('list',
-          '<label>Pièce<select name="piece">' + pieces.rows.map(piece => '<option value="' + esc(piece.id) + '">' +
-          esc(piece.title) + '</option>').join('') + '</select></label>' +
-          field('Prix en euros', 'price', 'number', 'required step="0.01" min="1" max="100000"') + button('Mettre en vente'))
-          : '<p>Publiez d’abord une pièce membre dans Les Univers.</p>') +
-        section('Les annonces', cards(listings.rows, listing => '<article><h3>' + esc(listing.title) + '</h3><p>' +
+      const listingsForms = pieces.rows.map(piece => '<article><h3>' + esc(piece.title) + '</h3>' +
+        classificationLabel(piece) + editor('list', (piece.category ? '' : classificationFields()) +
+          field('Prix en euros', 'price', 'number', 'required step="0.01" min="1" max="100000"') + button('Mettre en vente'), { piece: piece.id }) +
+        '</article>');
+      return section('Paiements des vendeuses', editor('onboard', button(member.stripe_account ? 'Reprendre la configuration Stripe' : 'Configurer Stripe Connect'))) +
+        section('Mettre une pièce femme en vente', listingsForms.length ? '<div class="grid">' + listingsForms.join('') + '</div>'
+          : '<p>Publiez d’abord une pièce femme dans Les Univers.</p>') +
+        section('Les annonces', cards(listings.rows, listing => '<article><h3>' + esc(listing.title) + '</h3>' + classificationLabel(listing) + '<p>' +
           new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(listing.price_cents / 100) + '</p>' +
           (listing.state === 'sold' ? '<p>Vendue</p>' : listing.state === 'reserved' ? '<p>Paiement en cours</p>' :
             listing.seller_id === id ? '<p>Votre annonce</p>' : editor('buy', button('Acheter'), { listing: listing.id })) + '</article>'));
     }
-    return section('Inviter un proche', '<p>Cinq invitations par jour. Chaque lien est personnel et valable sept jours.</p>' +
-      editor('invite', field('Adresse e-mail de votre proche', 'email', 'email', 'required maxlength="254"') + button('Envoyer l’invitation')));
+    return section('Inviter une amie', '<p>Faites-lui découvrir notre vestiaire féminin. Cinq invitations par jour. Chaque lien est personnel et valable sept jours.</p>' +
+      editor('invite', field('Adresse e-mail de votre amie', 'email', 'email', 'required maxlength="254"') + button('Envoyer l’invitation')));
   }
 
   async function act(view: View, member: Member, body: Record<string, unknown>): Promise<Result> {
@@ -101,8 +109,9 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail }: Se
       if (!canPost(world, maison)) throw new HttpError(403, 'Cet univers est réservé à la Maison Marquina.');
       const photo = httpsUrl(required(body.photo, 2048));
       if (!photo) throw invalid('La photo doit utiliser une URL HTTPS.');
-      await db.query('INSERT INTO pieces (owner_id, world, maison, title, description, photo_url) VALUES ($1,$2,$3,$4,$5,$6)',
-        [id, world, maison, required(body.title, 100), text(body.description, 1000), photo]);
+      const { category, size } = classification(body);
+      await db.query('INSERT INTO pieces (owner_id, world, maison, title, description, photo_url, category, size) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+        [id, world, maison, required(body.title, 100), text(body.description, 1000), photo, category, size]);
       return { notice: 'Pièce publiée.' };
     }
     if (view === 'studio' && body.action === 'look') {
@@ -138,7 +147,7 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail }: Se
       } else {
         await db.query('DELETE FROM follows WHERE follower_id=$1 AND followed_id=$2', [id, friend]);
       }
-      return { notice: body.action === 'follow' ? 'Vous suivez ce membre.' : 'Vous ne suivez plus ce membre.' };
+      return { notice: body.action === 'follow' ? 'Vous suivez cette membre.' : 'Vous ne suivez plus cette membre.' };
     }
     if (view === 'resale' && body.action === 'onboard') {
       const account = await transaction(db, async client => {
@@ -148,6 +157,7 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail }: Se
         await client.query('UPDATE members SET stripe_account=$1 WHERE shopify_id=$2', [account, id]);
         return account;
       });
+      member.stripe_account = account;
       return { notice: 'Continuez sur Stripe pour configurer vos paiements.', extra: link(await payment.onboard(account), 'Continuer sur Stripe', true) };
     }
     if (view === 'resale' && body.action === 'list') {
@@ -155,9 +165,19 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail }: Se
       const price = Math.round(Number(priceText) * 100);
       if (!/^\d{1,6}(\.\d{1,2})?$/.test(priceText) || price < 100 || price > 10_000_000) throw invalid('Indiquez un prix entre 1 € et 100 000 €.');
       if (!member.stripe_account || !await payment.ready(member.stripe_account)) throw unavailable('Terminez la configuration Stripe avant de publier une annonce.');
-      const listing = await db.query(`INSERT INTO listings (piece_id,seller_id,price_cents)
-        SELECT id,owner_id,$1 FROM pieces WHERE id=$2 AND owner_id=$3 AND NOT maison ON CONFLICT DO NOTHING`, [price, getId(body.piece), id]);
-      if (!listing.rowCount) throw unavailable('Cette pièce ne peut pas être mise en vente.');
+      const pieceId = getId(body.piece);
+      await transaction(db, async client => {
+        const { rows: [piece] } = await client.query<Classification>(
+          'SELECT category,size FROM pieces WHERE id=$1 AND owner_id=$2 AND NOT maison FOR UPDATE', [pieceId, id]);
+        if (!piece) throw unavailable('Cette pièce ne peut pas être mise en vente.');
+        if (!piece.category) {
+          const { category, size } = classification(body);
+          await client.query('UPDATE pieces SET category=$1, size=$2 WHERE id=$3', [category, size, pieceId]);
+        }
+        const listing = await client.query('INSERT INTO listings (piece_id,seller_id,price_cents) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING',
+          [pieceId, id, price]);
+        if (!listing.rowCount) throw unavailable('Cette pièce ne peut pas être mise en vente.');
+      });
       return { notice: 'Annonce publiée.' };
     }
     if (view === 'resale' && body.action === 'buy') {
@@ -166,7 +186,7 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail }: Se
           `SELECT l.*, p.title, m.stripe_account FROM listings l JOIN pieces p ON p.id=l.piece_id JOIN members m ON m.shopify_id=l.seller_id
           WHERE l.id=$1 FOR UPDATE OF l`, [getId(body.listing)])).rows[0];
         if (!listing || listing.state !== 'available' || listing.seller_id === id) throw unavailable('Cette annonce n’est plus disponible.');
-        if (!await payment.ready(listing.stripe_account)) throw unavailable('Ce vendeur ne peut pas encore recevoir de paiements.');
+        if (!await payment.ready(listing.stripe_account)) throw unavailable('Cette vendeuse ne peut pas encore recevoir de paiements.');
         const session = await payment.checkout({ listing: listing.id, price: listing.price_cents, title: listing.title,
           account: listing.stripe_account, fee: platformFee(listing.price_cents, config.feeBps) });
         await client.query("UPDATE listings SET state='reserved', session_id=$1 WHERE id=$2", [session.id, listing.id]);

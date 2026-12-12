@@ -56,7 +56,7 @@ export function createApp(db: Pool, config: Config, services = createServices(co
       }
     }
     const content = (member || view === 'worlds') ? await service.render(view, member, csrf) :
-      '<p>Connectez-vous à votre compte Shopify pour rejoindre l’Atelier.</p>' + link('/account/login', 'Se connecter', true);
+      '<p>Pour rejoindre l’Atelier, vous devez être connectée à votre compte Shopify.</p>' + link('/account/login', 'Se connecter', true);
     res.send(layout(config.origin, labels[view], extra + content, base, view, notice));
   }
 
@@ -76,7 +76,7 @@ export function createApp(db: Pool, config: Config, services = createServices(co
   });
   app.get('/invite/:token', async (req, res) => {
     await service.invite(req.params.token);
-    res.send(layout(config.origin, 'Votre invitation', '<p>Un proche vous invite à rejoindre l’Atelier Marquina.</p>' +
+    res.send(layout(config.origin, 'Votre invitation', '<p>Une amie vous invite à découvrir le vestiaire féminin de l’Atelier Marquina.</p>' +
       form('accept', field('Prénom', 'first', 'text', 'required maxlength="80" autocomplete="given-name"') +
         field('Nom', 'last', 'text', 'required maxlength="80" autocomplete="family-name"') +
         field('Adresse e-mail de l’invitation', 'email', 'email', 'required maxlength="254" autocomplete="email"') + button('Accepter l’invitation'))));
@@ -84,7 +84,7 @@ export function createApp(db: Pool, config: Config, services = createServices(co
   app.post('/invite/:token', async (req, res) => {
     if (req.body?.action !== 'accept') throw new HttpError(400, 'Action indisponible.');
     await service.invite(req.params.token, req.body);
-    res.send(layout(config.origin, 'Bienvenue à l’Atelier', '<p>Invitation acceptée. Vous suivez déjà votre proche dans le Cercle.</p>' +
+    res.send(layout(config.origin, 'Bienvenue à l’Atelier', '<p>Invitation acceptée. Vous suivez déjà votre amie dans le Cercle.</p>' +
       (config.legacyAccounts ? '<p>Si vous n’avez pas encore de compte, cherchez l’e-mail d’activation Shopify.</p>' :
         '<p>Utilisez votre adresse e-mail pour vous connecter à la boutique via le code Shopify.</p>') +
       link('https://' + config.shop + '/account/login', 'Accéder à mon compte')));

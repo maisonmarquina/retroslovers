@@ -48,7 +48,7 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
     request('/dev/' + member + '/' + view, { ...body, _csrf: formToken(config.clientSecret, member) });
   const image = 'https://example.test/vintage.jpg';
   const publish = (member: string, title: string, world = 'vintage') =>
-    post(member, 'worlds', { action: 'piece', title, photo: image, world });
+    post(member, 'worlds', { action: 'piece', title, photo: image, world, category: 'outerwear', size: 'FR 38' });
   const signed = (id: string) => {
     const q = { logged_in_customer_id: id, path_prefix: config.prefix, shop: config.shop, timestamp: String(Math.floor(Date.now() / 1000)) };
     return new URLSearchParams({ ...q, signature: createHmac('sha256', config.clientSecret)
@@ -62,7 +62,7 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
     const path = '/proxy/worlds?' + signed('11');
     expect((await request(path)).html).toContain('Publier une pièce');
     expect((await request(path, { action: 'piece' })).status).toBe(403);
-    expect((await request(path, { action: 'piece', _csrf: formToken(config.clientSecret, '11'), world: 'vintage', title: 'Manteau', photo: image })).html).toContain('Pièce publiée.');
+    expect((await request(path, { action: 'piece', _csrf: formToken(config.clientSecret, '11'), world: 'vintage', title: 'Manteau', photo: image, category: 'outerwear', size: 'FR 38' })).html).toContain('Pièce publiée.');
     expect((await publish('11', 'Faute', 'signature')).status).toBe(403);
     expect((await publish('3', 'Maison', 'signature')).status).toBe(200);
     expect((await publish('11', 'Jupe', 'selection')).status).toBe(200);
@@ -70,6 +70,24 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
       .rejects.toMatchObject({ code: '23514' });
     const { rows } = await db.query("SELECT world FROM pieces WHERE title IN ('Manteau','Maison','Jupe') ORDER BY world");
     expect(rows).toEqual([{ world: 'selection' }, { world: 'signature' }, { world: 'vintage' }]);
+  });
+
+  it('only allows women’s categories and size pairs in publication, resale and PostgreSQL', async () => {
+    const piece = { action: 'piece', title: 'Robe du soir', photo: image, world: 'selection' };
+    expect((await post('12', 'worlds', { ...piece, category: 'menswear', size: 'FR 38' })).status).toBe(400);
+    expect((await post('12', 'worlds', { ...piece, category: 'dresses', size: 'FR 48' })).status).toBe(400);
+    expect((await post('12', 'worlds', { ...piece, category: 'accessories', size: 'XS' })).status).toBe(400);
+    expect((await post('12', 'worlds', { ...piece, category: 'shoes', size: 'Taille unique' })).status).toBe(400);
+    expect((await post('12', 'worlds', { ...piece, category: 'dresses', size: 'XS' })).html).toContain('Robes femme · XS');
+    await expect(db.query("UPDATE pieces SET size=NULL WHERE owner_id='12'")).rejects.toMatchObject({ code: '23514' });
+    const { rows: [legacy] } = await db.query(
+      "INSERT INTO pieces (owner_id,world,title,description,photo_url) VALUES ('12','selection','Ancien sac','','x') RETURNING id");
+    expect((await request('/dev/12/resale')).html).toContain('Catégorie femme');
+    await post('12', 'resale', { action: 'onboard' });
+    const list = { action: 'list', piece: legacy.id, price: '25', category: 'bags' };
+    expect((await post('12', 'resale', { ...list, size: 'M' })).status).toBe(400);
+    expect((await post('12', 'resale', { ...list, size: 'Taille unique' })).html).toContain('Sacs femme · Taille unique');
+    expect((await db.query('SELECT category,size FROM pieces WHERE id=$1', [legacy.id])).rows[0]).toEqual({ category: 'bags', size: 'Taille unique' });
   });
 
   it('composes a look from the member’s own pieces and shop products, then shares and unshares it', async () => {
@@ -103,7 +121,11 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
     const { rows: [piece] } = await db.query("SELECT id FROM pieces WHERE owner_id='41'");
     const list = () => post('41', 'resale', { action: 'list', piece: piece.id, price: '25.50' });
     expect((await list()).status).toBe(409);
-    expect((await post('41', 'resale', { action: 'onboard' })).html).toContain('Continuer sur Stripe');
+    expect((await request('/dev/41/resale')).html).toContain('Configurer Stripe Connect');
+    const onboarding = await post('41', 'resale', { action: 'onboard' });
+    expect(onboarding.html).toContain('Continuer sur Stripe');
+    expect(onboarding.html).toContain('Reprendre la configuration Stripe');
+    expect(onboarding.html).not.toContain('Configurer Stripe Connect');
     expect((await list()).html).toContain('Annonce publiée.');
     const { rows: [listing] } = await db.query('SELECT * FROM listings WHERE piece_id=$1', [piece.id]);
     expect(listing.price_cents).toBe(2550);
@@ -129,6 +151,7 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
     expect(emails[0].email).toBe('ami@example.test');
     const path = new URL(emails[0].url).pathname;
     expect((await request(path)).html).toContain('Votre invitation');
+    expect((await request(path)).html).toContain('Une amie vous invite à découvrir le vestiaire féminin');
     const accept = { action: 'accept', first: 'Camille', last: 'Martin', email: 'ami@example.test' };
     expect((await request(path, { ...accept, email: 'different@example.test' })).status).toBe(400);
     const accepted = await Promise.all([request(path, accept), request(path, accept)]);
