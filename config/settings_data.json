@@ -7,7 +7,7 @@
       "color_schemes": {
         "scheme-1": {
           "settings": {
-            "background": "#F3EEE7",
+            "background": "#F5F2EB",
             "background_gradient": "",
             "text": "#231F1D",
             "button": "#64222F",
@@ -67,38 +67,38 @@
         },
         "scheme-6": {
           "settings": {
-            "background": "#D6A087",
+            "background": "#F37021",
             "background_gradient": "",
-            "text": "#231F1D",
+            "text": "#3A2216",
             "button": "#64222F",
             "button_label": "#F3EEE7",
-            "secondary_button_label": "#231F1D",
+            "secondary_button_label": "#3A2216",
             "shadow": "#231F1D",
-            "border": "#B79F7C"
+            "border": "#683218"
           }
         },
         "scheme-7": {
           "settings": {
-            "background": "#D8C3A8",
+            "background": "#FFFDF7",
             "background_gradient": "",
-            "text": "#231F1D",
-            "button": "#64222F",
-            "button_label": "#F3EEE7",
-            "secondary_button_label": "#64222F",
+            "text": "#211D19",
+            "button": "#211D19",
+            "button_label": "#FFFDF7",
+            "secondary_button_label": "#211D19",
             "shadow": "#231F1D",
-            "border": "#B79F7C"
+            "border": "#211D19"
           }
         },
         "scheme-8": {
           "settings": {
-            "background": "#64222F",
+            "background": "#ECD8CF",
             "background_gradient": "",
-            "text": "#F3EEE7",
-            "button": "#F3EEE7",
-            "button_label": "#64222F",
-            "secondary_button_label": "#F3EEE7",
+            "text": "#64222F",
+            "button": "#64222F",
+            "button_label": "#FFF8F0",
+            "secondary_button_label": "#64222F",
             "shadow": "#231F1D",
-            "border": "#B79F7C"
+            "border": "#73532F"
           }
         }
       },
@@ -106,7 +106,7 @@
       "heading_scale": 100,
       "type_body_font": "assistant_n4",
       "body_scale": 100,
-      "page_width": 1200,
+      "page_width": 1500,
       "spacing_sections": 0,
       "spacing_grid_horizontal": 8,
       "spacing_grid_vertical": 8,

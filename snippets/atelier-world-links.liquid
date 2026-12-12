@@ -1,0 +1,26 @@
+<nav class="atelier-world-links atelier-world-links--{{ style }}" aria-label="Collections">
+  {%- unless style == 'shortcuts' -%}
+    <a class="atelier-world-links__all" href="{{ routes.collections_url }}">All collections</a>
+  {%- endunless -%}
+  <a
+    class="atelier-world-links__world atelier-world--vintage color-scheme-6 gradient"
+    href="{{ routes.collections_url }}/vintage"
+    {% if active_handle == 'vintage' %}aria-current="page"{% endif %}
+  >
+    Vintage{% if style == 'shortcuts' %}<small>The Archives</small>{% endif %}
+  </a>
+  <a
+    class="atelier-world-links__world atelier-world--selection color-scheme-7 gradient"
+    href="{{ routes.collections_url }}/selection"
+    {% if active_handle == 'selection' %}aria-current="page"{% endif %}
+  >
+    Selection{% if style == 'shortcuts' %}<small>Contemporary</small>{% endif %}
+  </a>
+  <a
+    class="atelier-world-links__world atelier-world--signature color-scheme-8 gradient"
+    href="{{ routes.collections_url }}/signature"
+    {% if active_handle == 'signature' %}aria-current="page"{% endif %}
+  >
+    Signature{% if style == 'shortcuts' %}<small>The House</small>{% endif %}
+  </a>
+</nav>

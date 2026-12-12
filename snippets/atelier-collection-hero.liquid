@@ -1,0 +1,74 @@
+{%- case collection.handle -%}
+  {%- when 'vintage' -%}
+    <div class="atelier-world-hero atelier-world-hero--vintage color-scheme-6 gradient">
+      <div class="atelier-wrap atelier-world-hero__grid">
+        <div>
+          <p class="atelier-kicker">World 01 · Vintage</p>
+          <h1>The<br><em>Archives</em></h1>
+        </div>
+        <div class="atelier-world-hero__note">
+          <p class="atelier-kicker">1970s – 1990s · One of a kind</p>
+          {% if show_description and collection.description != blank %}
+            <div class="rte">{{ collection.description }}</div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+    <div class="atelier-world-tabs atelier-world-tabs--vintage">
+      {% render 'atelier-world-links', style: 'tabs', active_handle: collection.handle %}
+    </div>
+  {%- when 'selection' -%}
+    <div class="atelier-world-hero atelier-world-hero--selection color-scheme-7 gradient">
+      <div class="atelier-wrap">
+        <p class="atelier-kicker">World 02 · Contemporary</p>
+        <h1>The Selection</h1>
+        <p class="atelier-kicker">Contemporary · New with tags</p>
+        {% if show_description and collection.description != blank %}
+          <div class="rte">{{ collection.description }}</div>
+        {% endif %}
+      </div>
+    </div>
+    <div class="atelier-world-tabs atelier-world-tabs--selection color-scheme-7 gradient">
+      {% render 'atelier-world-links', style: 'tabs', active_handle: collection.handle %}
+    </div>
+  {%- when 'signature' -%}
+    <div class="atelier-world-tabs atelier-world-tabs--signature">
+      {% render 'atelier-world-links', style: 'tabs', active_handle: collection.handle %}
+    </div>
+    <div class="atelier-world-hero atelier-world-hero--signature color-scheme-8 gradient">
+      <div class="atelier-wrap atelier-world-hero__grid">
+        <div>
+          <p class="atelier-kicker">World 03 · The House</p>
+          <h1>The <em>Signature.</em></h1>
+          {% if show_description and collection.description != blank %}
+            <div class="rte">{{ collection.description }}</div>
+          {% endif %}
+          <a class="atelier-action" href="{{ routes.collections_url }}">
+            Explore the other collections <span aria-hidden="true">→</span>
+          </a>
+        </div>
+        <div class="atelier-world-hero__frame">
+          {%- if collection.image != blank -%}
+            {{
+              collection.image
+              | image_url: width: 1200
+              | image_tag:
+                widths: '420, 600, 800, 1024, 1200',
+                sizes: '(min-width: 750px) 45vw, 100vw',
+                fetchpriority: 'high'
+            }}
+          {%- else -%}
+            <img
+              src="{{ 'atelier-signature.jpg' | asset_url }}"
+              srcset="{{ 'atelier-signature.jpg' | asset_img_url: '480x' }} 480w, {{ 'atelier-signature.jpg' | asset_img_url: '720x' }} 720w, {{ 'atelier-signature.jpg' | asset_url }} 1024w"
+              sizes="(min-width: 750px) 45vw, 100vw"
+              width="1024"
+              height="768"
+              alt="The Signature collection"
+              fetchpriority="high"
+            >
+          {%- endif -%}
+        </div>
+      </div>
+    </div>
+{%- endcase -%}

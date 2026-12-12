@@ -1,0 +1,10 @@
+{%- if logo_text == 'ATELIER MARQUINA' -%}
+  <span class="visually-hidden">{{ logo_text | escape }}</span>
+  <span class="atelier-wordmark" aria-hidden="true">
+    <span class="atelier-wordmark__atelier">Atelier</span>
+    Marquina
+    <span class="atelier-wordmark__tagline">Elegance passed down</span>
+  </span>
+{%- else -%}
+  <span class="h2">{{ logo_text | escape }}</span>
+{%- endif -%}

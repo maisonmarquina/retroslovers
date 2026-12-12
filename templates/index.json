@@ -1,44 +1,8 @@
 {
   "sections": {
     "image_banner": {
-      "type": "image-banner",
-      "blocks": {
-        "heading": {
-          "type": "heading",
-          "settings": {
-            "heading": "Elegance beyond time.",
-            "heading_size": "h0"
-          }
-        },
-        "button": {
-          "type": "buttons",
-          "settings": {
-            "button_label_1": "DISCOVER THE COLLECTION",
-            "button_link_1": "#atelier-collections",
-            "button_style_secondary_1": false,
-            "button_label_2": "",
-            "button_link_2": "",
-            "button_style_secondary_2": false
-          }
-        }
-      },
-      "block_order": [
-        "heading",
-        "button"
-      ],
-      "settings": {
-        "use_atelier_photo": true,
-        "image_overlay_opacity": 0,
-        "image_height": "large",
-        "desktop_content_position": "bottom-center",
-        "show_text_box": true,
-        "image_behavior": "none",
-        "desktop_content_alignment": "center",
-        "color_scheme": "scheme-1",
-        "mobile_content_alignment": "center",
-        "stack_images_on_mobile": false,
-        "show_text_below": true
-      }
+      "type": "atelier-editorial",
+      "settings": {}
     },
     "atelier_collections": {
       "type": "atelier-collections",
@@ -48,8 +12,8 @@
           "settings": {
             "collection": "vintage",
             "default_photo": "vintage",
-            "title": "Vintage",
-            "description": "One-of-a-kind pieces from the ’70s to the ’90s.",
+            "title": "The Archives",
+            "description": "From the ’70s to the ’90s.",
             "link": "/collections/vintage",
             "color_scheme": "scheme-6"
           }
@@ -59,8 +23,8 @@
           "settings": {
             "collection": "selection",
             "default_photo": "selection",
-            "title": "Selection",
-            "description": "Contemporary pieces, new with tags.",
+            "title": "The Selection",
+            "description": "Contemporary pieces, thoughtfully chosen.",
             "link": "/collections/selection",
             "color_scheme": "scheme-7"
           }
@@ -70,8 +34,8 @@
           "settings": {
             "collection": "signature",
             "default_photo": "signature",
-            "title": "Signature",
-            "description": "Our own label. Coming soon.",
+            "title": "The Signature",
+            "description": "Our story, soon to be yours.",
             "link": "/collections/signature",
             "color_scheme": "scheme-8"
           }

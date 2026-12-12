@@ -1,3 +1,7 @@
+{%- case collection.handle -%}
+  {%- when 'vintage', 'selection', 'signature' -%}
+    {% render 'atelier-collection-hero', collection: collection, show_description: section.settings.show_collection_description %}
+  {%- else -%}
 {% comment %}theme-check-disable ImgLazyLoading{% endcomment %}
 {{ 'component-collection-hero.css' | asset_url | stylesheet_tag }}
 
@@ -44,6 +48,7 @@
     {%- endif -%}
   </div>
 </div>
+{%- endcase -%}
 
 {% schema %}
 {

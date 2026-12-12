@@ -1,4 +1,11 @@
-<div id="atelier-collections" class="atelier-collections page-width">
+<div id="atelier-collections" class="atelier-collections atelier-wrap">
+  <div class="atelier-collections__heading">
+    <div>
+      <p class="atelier-kicker">Three worlds, one house</p>
+      <h2>Choose your <em>world.</em></h2>
+    </div>
+    <p>Yesterday, today, tomorrow.<br>Every piece has a chapter.</p>
+  </div>
   <ul class="atelier-collections__grid list-unstyled" role="list">
     {%- for block in section.blocks -%}
       {%- liquid
@@ -6,24 +13,37 @@
         assign title = block.settings.title | default: collection.title
         assign link = collection.url | default: block.settings.link | default: routes.collections_url
         assign image = collection.image
+        assign product_count = collection.all_products_count | default: 0
         assign default_photo = ''
+        assign label = collection.title | default: title
+        assign action = 'Explore the collection'
         case block.settings.default_photo
           when 'vintage'
             assign default_photo = 'atelier-vintage.jpg'
             assign photo_width = 1312
             assign photo_height = 2048
+            assign label = 'Vintage'
+            assign action = 'Explore the Archives'
           when 'selection'
             assign default_photo = 'atelier-selection.jpg'
             assign photo_width = 2048
             assign photo_height = 1365
+            assign label = 'Contemporary'
+            assign action = 'Explore the Selection'
           when 'signature'
             assign default_photo = 'atelier-signature.jpg'
             assign photo_width = 1024
             assign photo_height = 768
+            assign label = 'The House'
+            assign action = 'Discover the House'
         endcase
       -%}
       <li {{ block.shopify_attributes }}>
-        <a class="atelier-collections__card link link--text focus-inset color-{{ block.settings.color_scheme }} gradient" href="{{ link }}">
+        <a class="atelier-collections__card focus-inset atelier-world--{{ block.settings.default_photo }} color-{{ block.settings.color_scheme }} gradient" href="{{ link }}">
+          <div class="atelier-collections__card-heading">
+            <span aria-hidden="true">0{{ forloop.index }}</span>
+            <span class="atelier-kicker">{{ label | escape }}</span>
+          </div>
           <div class="atelier-collections__image">
             {%- if image != blank -%}
               {{
@@ -48,80 +68,22 @@
               {%- assign placeholder = 'collection-apparel-' | append: forloop.index -%}
               {{ placeholder | placeholder_svg_tag: 'placeholder-svg' }}
             {%- endif -%}
+            {%- if block.settings.default_photo == 'signature' and product_count == 0 -%}
+              <span class="atelier-collections__soon atelier-kicker">Coming soon</span>
+            {%- endif -%}
           </div>
           <div class="atelier-collections__caption">
-            <h2 class="h3">{{ title | escape }}</h2>
+            <h3>{{ title | escape }}</h3>
             {%- if block.settings.description != blank -%}
               <p>{{ block.settings.description | escape }}</p>
             {%- endif -%}
           </div>
+          <span class="atelier-collections__entry">{{ action }} <span aria-hidden="true">→</span></span>
         </a>
       </li>
     {%- endfor -%}
   </ul>
 </div>
-
-{% stylesheet %}
-  .atelier-collections {
-    padding-top: 4rem;
-    padding-bottom: 4rem;
-  }
-
-  .atelier-collections__grid {
-    display: grid;
-    gap: 2rem;
-  }
-
-  .atelier-collections__card {
-    display: block;
-    height: 100%;
-    border: 1px solid var(--color-border);
-    text-decoration: none;
-  }
-
-  .atelier-collections__card:hover h2 {
-    text-decoration: underline;
-    text-underline-offset: 0.3rem;
-  }
-
-  .atelier-collections__image {
-    aspect-ratio: 1;
-    border-bottom: 1px solid var(--color-border);
-    background: #f3eee7;
-  }
-
-  .atelier-collections__image img,
-  .atelier-collections__image svg {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
-
-  .atelier-collections__caption {
-    padding: 1.8rem 1.2rem;
-    text-align: center;
-  }
-
-  .atelier-collections__caption h2,
-  .atelier-collections__caption p {
-    margin: 0;
-  }
-
-  .atelier-collections__caption h2 {
-    text-transform: uppercase;
-  }
-
-  .atelier-collections__caption p {
-    margin-top: 0.5rem;
-  }
-
-  @media screen and (min-width: 750px) {
-    .atelier-collections__grid {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-  }
-{% endstylesheet %}
 
 {% schema %}
 {

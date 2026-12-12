@@ -1,0 +1,607 @@
+:root {
+  --atelier-burgundy: #64222f;
+  --atelier-gold: #b79f7c;
+  --atelier-paper: #f5f2eb;
+  --atelier-rule: #ddd5c6;
+  --atelier-serif: 'Marquina Cormorant', Georgia, serif;
+  --atelier-sans: 'Marquina DM Sans', sans-serif;
+}
+
+.atelier-wrap {
+  width: min(100% - 9.6%, 1540px);
+  margin-inline: auto;
+}
+
+.atelier-kicker {
+  margin: 0;
+  font: 600 1rem/1.5 var(--atelier-sans);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+.atelier-wordmark {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+  color: var(--atelier-burgundy);
+  font: 600 clamp(2.5rem, 3vw, 3.5rem)/1 var(--atelier-serif);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.atelier-wordmark__atelier,
+.atelier-wordmark__tagline {
+  font: 600 0.8rem/1 var(--atelier-sans);
+  letter-spacing: 0.46em;
+}
+
+.atelier-wordmark__tagline {
+  font-size: 0.6rem;
+  letter-spacing: 0.28em;
+}
+
+.announcement-bar__message.h5 {
+  min-height: 3.1rem;
+  padding-block: 0.9rem;
+  font: 600 0.8rem/1.5 var(--atelier-sans);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.header__menu-item,
+.menu-drawer__menu-item {
+  font-family: var(--atelier-sans);
+}
+
+.header__active-menu-item {
+  color: var(--atelier-burgundy);
+  text-decoration-color: var(--atelier-gold);
+  text-underline-offset: 0.8rem;
+}
+
+@media screen and (min-width: 990px) {
+  .header.header--middle-left.header--has-menu:not(.drawer-menu) {
+    grid-template-columns: 1fr auto 1fr;
+    min-height: 11.3rem;
+    padding-inline: max(4.8vw, 4rem);
+  }
+}
+
+.atelier-editorial,
+.atelier-collections,
+.atelier-world-hero,
+.atelier-world-links,
+.atelier-editorial__values {
+  font-family: var(--atelier-sans);
+}
+
+.atelier-editorial {
+  background: var(--atelier-paper);
+  color: var(--atelier-burgundy);
+}
+
+.atelier-editorial__grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: 47% 53%;
+}
+
+.atelier-editorial__copy {
+  align-self: center;
+  padding: clamp(3.8rem, 5vw, 7rem) 2rem 3.8rem 5.8%;
+}
+
+.atelier-editorial__kicker::before {
+  content: '';
+  display: inline-block;
+  width: 2.5rem;
+  margin-right: 1rem;
+  border-top: 1px solid var(--atelier-gold);
+  vertical-align: middle;
+}
+
+.atelier-editorial h1,
+.atelier-collections__heading h2,
+.atelier-world-hero h1 {
+  margin: 2.4rem 0;
+  color: inherit;
+  font: 600 clamp(5.5rem, 7.2vw, 10.8rem)/0.94 var(--atelier-serif);
+  letter-spacing: -0.04em;
+}
+
+.atelier-editorial__description {
+  margin: 3rem 0;
+  color: #655b50;
+  font-size: 1.3rem;
+  line-height: 1.75;
+}
+
+.atelier-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2.4rem;
+  padding: 1.5rem 2.3rem;
+  color: #fff8f0;
+  background: var(--atelier-burgundy);
+  font-size: 1.1rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.atelier-action:hover {
+  background: #491722;
+}
+
+.atelier-action [aria-hidden] {
+  font-size: 1.8rem;
+  line-height: 1;
+}
+
+.atelier-editorial__image {
+  position: relative;
+  min-height: min(66.5rem, 65vw);
+  margin-bottom: 3.4rem;
+  overflow: hidden;
+  color: #fff8f0;
+  background: #5d4435;
+}
+
+.atelier-editorial__image::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, #24171070, transparent 26%, transparent 59%, #241710b5);
+  pointer-events: none;
+  content: '';
+}
+
+.atelier-editorial__image > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.atelier-editorial__edition,
+.atelier-editorial__caption {
+  position: absolute;
+  z-index: 1;
+  inset-inline: 5%;
+  display: flex;
+  justify-content: space-between;
+  align-items: end;
+  gap: 1rem;
+}
+
+.atelier-editorial__edition {
+  top: 2.4rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.atelier-editorial__caption {
+  bottom: clamp(1.8rem, 4vw, 4.7rem);
+  color: inherit;
+  font: 600 clamp(2.8rem, 3vw, 4.2rem)/1 var(--atelier-serif);
+  text-decoration: none;
+}
+
+.atelier-editorial__circle {
+  display: grid;
+  width: 4rem;
+  height: 4rem;
+  place-items: center;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font: 400 2rem/1 var(--atelier-sans);
+}
+
+.atelier-editorial__margin-note {
+  position: absolute;
+  right: -3.4vw;
+  top: 50%;
+  writing-mode: vertical-rl;
+  transform: translateY(-50%);
+  color: #655b50;
+  font-size: 0.8rem;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+}
+
+.atelier-editorial__values {
+  border-block: 1px solid var(--atelier-rule);
+  color: #655b50;
+  font-size: 1.1rem;
+}
+
+.atelier-editorial__values .atelier-wrap {
+  display: flex;
+  justify-content: space-around;
+  gap: 1rem;
+  padding: 1.6rem 0;
+}
+
+.atelier-editorial__values span span {
+  margin-right: 0.65rem;
+  color: #806747;
+  font-size: 1.5rem;
+}
+
+.atelier-world-links {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+
+.atelier-world-links a {
+  text-decoration: none;
+}
+
+.atelier-world-links a:hover,
+.atelier-collections__card:hover .atelier-collections__entry {
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
+}
+
+.atelier-world-links__world {
+  padding: 0.9rem 1.1rem;
+  border: 1px solid var(--color-border);
+  color: rgb(var(--color-foreground));
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.atelier-world-links--shortcuts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  max-width: 40rem;
+  margin-top: 2.7rem;
+}
+
+.atelier-world-links--shortcuts .atelier-world-links__world {
+  min-height: 6.3rem;
+  padding-block: 1.1rem;
+}
+
+.atelier-world-links--shortcuts .atelier-world--signature {
+  border-color: transparent;
+}
+
+.atelier-world-links--shortcuts small {
+  display: block;
+  margin-top: 0.25rem;
+  font-size: 0.9rem;
+  font-weight: 400;
+}
+
+.atelier-collections {
+  padding-block: clamp(4rem, 5vw, 7.4rem);
+  scroll-margin-top: 12rem;
+}
+
+.atelier-collections__heading {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 1.5rem;
+  margin-bottom: 3.4rem;
+  color: var(--atelier-burgundy);
+}
+
+.atelier-collections__heading h2 {
+  margin: 1.6rem 0 0;
+  font-size: clamp(4.3rem, 4.6vw, 6.6rem);
+}
+
+.atelier-collections__heading > p {
+  margin: 0;
+  color: #655b50;
+  font-size: 1.2rem;
+}
+
+.atelier-collections__grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.8rem;
+}
+
+.atelier-collections__card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: clamp(1.5rem, 1.8vw, 2.6rem);
+  color: rgb(var(--color-foreground));
+  text-decoration: none;
+}
+
+.atelier-collections__card-heading,
+.atelier-collections__entry {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.8rem;
+}
+
+.atelier-collections__card-heading {
+  min-height: 4.5rem;
+  margin-bottom: 2rem;
+}
+
+.atelier-collections__card-heading > span:first-child {
+  color: var(--color-border);
+  font: 600 4.4rem/1 var(--atelier-serif);
+}
+
+.atelier-collections__image {
+  position: relative;
+  aspect-ratio: 4 / 3;
+}
+
+.atelier-collections__image img,
+.atelier-collections__image svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: var(--atelier-image-padding, 0);
+  object-fit: cover;
+}
+
+.atelier-collections__caption {
+  padding: 2.1rem 0 3.5rem;
+}
+
+.atelier-collections__caption h3 {
+  margin: 0 0 0.6rem;
+  color: inherit;
+  font: 600 3.5rem/1 var(--atelier-serif);
+}
+
+.atelier-collections__caption p {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.atelier-collections__entry {
+  margin-top: auto;
+  padding-top: 1.4rem;
+  border-top: 1px solid var(--color-border);
+  font-size: 1.1rem;
+}
+
+.atelier-collections__entry [aria-hidden] {
+  font-size: 2.1rem;
+  line-height: 1;
+}
+
+.atelier-collections__card.atelier-world--vintage .atelier-collections__caption h3 {
+  font-style: italic;
+}
+
+.atelier-collections__card.atelier-world--vintage .atelier-collections__image {
+  --atelier-image-padding: 1.2rem 0;
+  background: #e2b986;
+}
+
+.atelier-collections__card.atelier-world--selection {
+  outline: 2px solid var(--color-border);
+  outline-offset: -2px;
+}
+
+.atelier-collections__card.atelier-world--selection .atelier-collections__card-heading > span:first-child,
+.atelier-collections__card.atelier-world--selection h3 {
+  font: 600 3rem/1 var(--atelier-sans);
+  letter-spacing: -0.035em;
+}
+
+.atelier-collections__card.atelier-world--selection .atelier-collections__image {
+  --atelier-image-padding: 1.3rem 0;
+  border-block: 1px solid var(--color-border);
+}
+
+.atelier-collections__card.atelier-world--signature .atelier-collections__image {
+  --atelier-image-padding: 1rem;
+  border: 1px solid var(--color-border);
+}
+
+.atelier-collections__soon {
+  position: absolute;
+  bottom: 1.8rem;
+  left: 1.8rem;
+  padding: 0.55rem 0.8rem;
+  background: #ecd8cf;
+  color: var(--atelier-burgundy);
+  font-size: 0.8rem;
+}
+
+.atelier-world-tabs {
+  border-bottom: 1px solid var(--atelier-rule);
+}
+
+.atelier-world-links--tabs {
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: clamp(0.6rem, 1.6vw, 2.4rem);
+  min-height: 7.2rem;
+  padding: 0.9rem 1rem;
+}
+
+.atelier-world-links__all {
+  color: inherit;
+  font-size: 1.1rem;
+}
+
+.atelier-world-links--tabs .atelier-world-links__world::before {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  margin-right: 0.55rem;
+  border-radius: 50%;
+  background: var(--color-border);
+  content: '';
+}
+
+.atelier-world-links--tabs [aria-current] {
+  outline: 1px solid var(--color-border);
+  outline-offset: 0.22rem;
+}
+
+.atelier-world-hero {
+  border-bottom: 1px solid var(--color-border);
+}
+
+.atelier-world-hero__grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8%;
+}
+
+.atelier-world-hero .atelier-wrap {
+  padding-block: clamp(4.8rem, 6vw, 8.2rem);
+}
+
+.atelier-world-hero h1 {
+  margin-bottom: 0;
+}
+
+.atelier-world-hero .rte {
+  max-width: 46rem;
+  margin-top: 1rem;
+  font-size: 1.35rem;
+  line-height: 1.65;
+}
+
+.atelier-world-hero--vintage .atelier-world-hero__grid {
+  align-items: end;
+}
+
+.atelier-world-hero__note {
+  max-width: 42rem;
+  padding-left: 2.6rem;
+  border-left: 1px solid var(--color-border);
+}
+
+.atelier-world-tabs--vintage,
+.atelier-catalog--vintage {
+  background: #efe0cc;
+}
+
+.atelier-world-hero--selection,
+.atelier-catalog--selection {
+  background: #fffdf7;
+}
+
+.atelier-world-hero--selection {
+  border-bottom: 3px solid var(--color-border);
+  text-align: center;
+}
+
+.atelier-world-hero--selection h1 {
+  margin: 1.6rem 0 2.1rem;
+  font: 600 clamp(4.3rem, 6vw, 8.2rem)/1 var(--atelier-sans);
+  letter-spacing: -0.05em;
+  text-transform: uppercase;
+}
+
+.atelier-world-hero--selection .rte {
+  margin-inline: auto;
+}
+
+.atelier-world-hero--selection .atelier-wrap::after {
+  display: block;
+  width: 7rem;
+  height: 0.55rem;
+  margin: 2.8rem auto 0;
+  background: var(--color-border);
+  content: '';
+}
+
+.atelier-world-tabs--signature {
+  background: #f5ebdc;
+}
+
+.atelier-world-hero--signature .atelier-world-hero__grid {
+  align-items: center;
+}
+
+.atelier-world-hero--signature h1 {
+  font-size: clamp(5rem, 6vw, 8.2rem);
+}
+
+.atelier-world-hero--signature .atelier-action {
+  margin-top: 2.5rem;
+}
+
+.atelier-world-hero__frame {
+  padding: 1.4rem;
+  border: 1px solid var(--color-border);
+  background: #f5ebdc;
+}
+
+.atelier-world-hero__frame img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 5 / 4;
+  object-fit: cover;
+}
+
+.atelier-catalog--selection .card__heading {
+  font-family: var(--atelier-sans);
+  letter-spacing: -0.025em;
+}
+
+@media screen and (max-width: 749px) {
+  .atelier-wrap {
+    width: calc(100% - 3rem);
+  }
+
+  .atelier-editorial__grid,
+  .atelier-collections__grid,
+  .atelier-world-hero__grid {
+    grid-template-columns: 1fr;
+  }
+
+  .atelier-editorial__copy {
+    padding: 3rem 0 2.5rem;
+  }
+
+  .atelier-editorial__image {
+    min-height: 0;
+    margin-bottom: 2rem;
+    aspect-ratio: 1;
+  }
+
+  .atelier-editorial__edition {
+    top: 1.4rem;
+  }
+
+  .atelier-editorial__margin-note,
+  .atelier-editorial__values span span {
+    display: none;
+  }
+
+  .atelier-editorial__values .atelier-wrap {
+    text-align: center;
+  }
+
+  .atelier-collections__heading {
+    display: block;
+  }
+
+  .atelier-collections__heading > p {
+    margin-top: 1.2rem;
+  }
+
+  .atelier-world-hero__grid {
+    gap: 2.6rem;
+  }
+
+  .atelier-world-links--tabs .atelier-world-links__world {
+    padding: 0.7rem 0.75rem;
+  }
+}
