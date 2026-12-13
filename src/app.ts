@@ -9,10 +9,11 @@ import { maxPhotos, photoFormLimit } from './photos.js';
 import { annualCsv, annualSales, annualTable } from './reporting.js';
 import { addressLabel, euros, invoiceAmounts, invoiceNumber, legalText } from './sellers.js';
 import { createServices } from './services.js';
-import { formToken, memberId, safeEqual, verifyProxy } from './security.js';
+import { formToken, memberId, safeEqual, verifyProxy, writeLimit } from './security.js';
 import { button, esc, field, form, labels, layout, link, lookItems, photoFields, pieceDetails, sellerBadge, views, type View } from './ui.js';
 
 const photoSurface = /^\/(worlds|piece\/[a-f0-9-]{36})\/?$/i;
+const proxyParameters = new Set(['signature', 'shop', 'timestamp', 'path_prefix', 'logged_in_customer_id']);
 
 function viewFor(value: string): View {
   if (!views.includes(value as View)) throw new HttpError(404, 'Page introuvable.');
@@ -22,9 +23,20 @@ function viewFor(value: string): View {
 export function createApp(db: Pool, config: Config, services = createServices(config)) {
   const app = express();
   const service = atelier(db, config, services);
+  const memberWrites = writeLimit(30);
+  const inviteWrites = writeLimit(120);
   app.disable('x-powered-by');
-  app.use((_req, res, next) => {
-    res.set({ 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' });
+  app.use((req, res, next) => {
+    const proxyPath = /^\/proxy(?:\/|$)/i.test(req.path);
+    const ancestors = proxyPath
+      ? `'self' https://${config.shop} https://admin.shopify.com`
+      : "'none'";
+    if (!config.fake && !proxyPath) res.set('Strict-Transport-Security', 'max-age=31536000');
+    res.set({ 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store',
+      'Content-Security-Policy': [
+        "default-src 'none'", "script-src 'self'", `style-src 'self' ${config.origin}`, "img-src 'self' https: blob:",
+        "base-uri 'none'", "object-src 'none'", "form-action 'self'", 'frame-ancestors ' + ancestors
+      ].join('; ') });
     next();
   });
   app.get('/health', async (_req, res) => { await db.query('SELECT 1 FROM atelier_migrations LIMIT 1'); res.send('ok'); });
@@ -40,13 +52,40 @@ export function createApp(db: Pool, config: Config, services = createServices(co
     if (event) await service.reconcile(event);
     res.sendStatus(200);
   });
-  const normalForm = express.urlencoded({ extended: false, limit: '12kb', parameterLimit: 30 });
+  const normalForm = express.urlencoded({ extended: false, limit: '12kb', parameterLimit: 30, inflate: false });
   const photoForm = express.urlencoded({ extended: false, limit: photoFormLimit, parameterLimit: 30, inflate: false });
-  app.use((req, res, next) => {
-    if (req.method === 'POST' && /^\/proxy\//i.test(req.path) && photoSurface.test(req.path.slice('/proxy'.length))) {
-      if (!proxyMember(req)) throw new HttpError(403, 'Connectez-vous pour continuer.');
-      return photoForm(req, res, next);
+  const limited = (res: Response, retry: number) => {
+    if (!retry) return;
+    res.set('Retry-After', String(retry));
+    throw new HttpError(429, 'Trop de requêtes. Réessayez dans un instant.');
+  };
+  app.use('/proxy', (req, res, next) => {
+    const query = new URL(req.originalUrl, config.origin).searchParams;
+    const year = /^\/dac7(?:\.csv)?\/?$/i.test(req.path) && query.getAll('year').length === 1 &&
+      /^20[2-9]\d$/.test(query.get('year') ?? '');
+    if ([...query.keys()].some(key => !proxyParameters.has(key) && !(key === 'year' && year)) ||
+      !verifyProxy(query, config.clientSecret, config.shop, config.prefix)) {
+      throw new HttpError(401, 'Requête Shopify non autorisée.');
     }
+    const id = query.get('logged_in_customer_id') || '';
+    if (id && !memberId.test(id)) throw new HttpError(400, 'Identifiant Shopify non valide.');
+    res.locals.proxyMember = id || undefined;
+    if (req.method === 'POST') {
+      if (!id) throw new HttpError(403, 'Connectez-vous pour continuer.');
+      limited(res, memberWrites(id));
+      if (photoSurface.test(req.path)) return photoForm(req, res, next);
+    }
+    next();
+  });
+  app.post('/invite/:token', (req, res, next) => {
+    const origin = req.get('origin');
+    if ((origin && origin !== config.origin) || req.get('sec-fetch-site') === 'cross-site') {
+      throw new HttpError(403, 'Requête non autorisée.');
+    }
+    limited(res, inviteWrites('accept'));
+    next();
+  });
+  app.use((req, res, next) => {
     if (config.fake && req.method === 'POST') {
       const demo = /^\/dev\/[1-9][0-9]{0,19}(\/.*)$/i.exec(req.path);
       if (demo && photoSurface.test(demo[1])) return photoForm(req, res, next);
@@ -55,14 +94,15 @@ export function createApp(db: Pool, config: Config, services = createServices(co
   });
 
   async function surface(req: Request, res: Response, view: View, base: string, id?: string) {
-    const member = id ? await service.ensureMember(id) : undefined;
     const csrf = id ? formToken(config.clientSecret, id) : undefined;
+    if (req.method === 'POST' && (!csrf || typeof req.body?._csrf !== 'string' || !safeEqual(req.body._csrf, csrf))) {
+      throw new HttpError(403, 'Connectez-vous pour continuer.');
+    }
+    const member = id ? await service.ensureMember(id) : undefined;
     let notice: string | undefined;
     let extra = '';
     if (req.method === 'POST') {
-      if (!member || !csrf || typeof req.body?._csrf !== 'string' || !safeEqual(req.body._csrf, csrf)) {
-        throw new HttpError(403, 'Connectez-vous pour continuer.');
-      }
+      if (!member) throw new HttpError(403, 'Connectez-vous pour continuer.');
       try {
         const result = await service.act(view, member, req.body);
         notice = result.notice;
@@ -79,13 +119,7 @@ export function createApp(db: Pool, config: Config, services = createServices(co
       member && view === 'worlds' ? base + '/photo-upload.js' : undefined));
   }
 
-  function proxyMember(req: Request) {
-    const query = new URL(req.originalUrl, config.origin).searchParams;
-    if (!verifyProxy(query, config.clientSecret, config.shop, config.prefix)) throw new HttpError(401, 'Requête Shopify non autorisée.');
-    const id = query.get('logged_in_customer_id') || '';
-    if (id && !memberId.test(id)) throw new HttpError(400, 'Identifiant Shopify non valide.');
-    return id || undefined;
-  }
+  const proxyMember = (res: Response) => res.locals.proxyMember as string | undefined;
   async function privatePage(req: Request, res: Response, base: string, member: string | undefined, document: string, id?: string) {
     if (!member || !memberId.test(member)) throw new HttpError(403, 'Connectez-vous pour continuer.');
     if (document === 'invoice' && id) {
@@ -120,8 +154,11 @@ export function createApp(db: Pool, config: Config, services = createServices(co
       link(base + '/dac7.csv?year=' + year, 'Exporter le CSV') + annualTable(rows)));
   }
   const proxy = async (req: Request<{ view: string }>, res: Response) => {
-    const id = proxyMember(req);
-    if (req.params.view.startsWith('dac7')) return privatePage(req, res, config.prefix, id, req.params.view);
+    const id = proxyMember(res);
+    if (req.params.view.startsWith('dac7')) {
+      if (req.method === 'POST') throw new HttpError(405, 'Méthode non autorisée.');
+      return privatePage(req, res, config.prefix, id, req.params.view);
+    }
     await surface(req, res, viewFor(req.params.view), config.prefix, id);
   };
   const photoScript = (_req: Request, res: Response) => res.sendFile(fileURLToPath(new URL('../public/photo-upload.js', import.meta.url)));
@@ -144,12 +181,12 @@ export function createApp(db: Pool, config: Config, services = createServices(co
     res.send(layout(config.origin, piece.title, pieceDetails(piece) + editor, base, undefined, notice, canAdd ? base + '/photo-upload.js' : undefined));
   }
   app.get('/proxy/photo-upload.js', (req, res) => {
-    if (!proxyMember(req)) throw new HttpError(403, 'Connectez-vous pour continuer.');
+    if (!proxyMember(res)) throw new HttpError(403, 'Connectez-vous pour continuer.');
     photoScript(req, res);
   });
-  app.get('/proxy/invoice/:id', async (req, res) => privatePage(req, res, config.prefix, proxyMember(req), 'invoice', req.params.id));
+  app.get('/proxy/invoice/:id', async (req, res) => privatePage(req, res, config.prefix, proxyMember(res), 'invoice', req.params.id));
   const proxyPiece = async (req: Request<{ id: string }>, res: Response) =>
-    piecePage(req, res, config.prefix, req.params.id, proxyMember(req));
+    piecePage(req, res, config.prefix, req.params.id, proxyMember(res));
   app.route('/proxy/piece/:id').get(proxyPiece).post(proxyPiece);
   app.route('/proxy/:view').get(proxy).post(proxy);
 
