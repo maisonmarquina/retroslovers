@@ -27,6 +27,21 @@ export function verifyProxy(query: URLSearchParams, secret: string, shop: string
   return safeEqual(createHmac('sha256', secret).update(message).digest('hex'), signature);
 }
 
+export function writeLimit(max: number) {
+  const counts = new Map<string, number>();
+  let until = 0;
+  return (key: string, now = Date.now()) => {
+    if (now >= until) {
+      counts.clear();
+      until = now + 60_000;
+    }
+    const count = counts.get(key) ?? 0;
+    if (count >= max || (!count && counts.size >= 4096)) return Math.ceil((until - now) / 1000);
+    counts.set(key, count + 1);
+    return 0;
+  };
+}
+
 export function inviteToken() {
   return randomBytes(32).toString('base64url');
 }

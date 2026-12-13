@@ -43,28 +43,85 @@ const encodedPhoto = jpeg => new Promise((resolve, reject) => {
   reader.readAsDataURL(jpeg);
 });
 
-for (const extras of document.querySelectorAll('[data-photo-extras]')) {
-  const form = extras.form;
-  const cover = form.querySelector('[data-photo-picker]');
-  const payload = form.querySelector('[data-photo-payload]');
-  const button = form.querySelector('button');
-  const preview = form.querySelector('.photo-preview');
-  const status = form.querySelector('[data-photo-status]');
-  let selection = 0;
-  let previewUrls = [];
-  async function prepare() {
-    const current = ++selection;
-    payload.replaceChildren();
-    preview.replaceChildren();
-    button.disabled = true;
-    preview.hidden = true;
-    previewUrls.forEach(url => URL.revokeObjectURL(url));
-    previewUrls = [];
-    status.textContent = '';
-    if (cover && !cover.files.length) return;
-    const files = [...(cover?.files ?? []), ...extras.files];
+for (const editor of document.querySelectorAll('[data-photo-editor]')) {
+  const form = editor.closest('form');
+  const picker = editor.querySelector('[data-photo-picker]');
+  const payload = editor.querySelector('[data-photo-payload]');
+  const save = form.querySelector('[data-photo-save]');
+  const preview = editor.querySelector('.photo-preview');
+  const status = editor.querySelector('[data-photo-status]');
+  const order = editor.querySelector('[name=photo_order]');
+  const items = [...preview.children].map((row, index) => ({ slot: 'e' + index, row }));
+  const original = items.map(item => item.slot).join(',');
+  let busy = false;
+  function control(text, label, click) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = text;
+    if (label) button.setAttribute('aria-label', label);
+    button.addEventListener('click', click);
+    return button;
+  }
+  function change(item, offset, event) {
+    const index = items.indexOf(item);
+    items.splice(index, 1);
+    items.splice(index + offset, 0, item);
+    render();
+    const button = event.currentTarget;
+    (button.disabled || button.hidden ? item.row : button).focus();
+    status.textContent = 'Ordre mis à jour. La première photo est la photo vitrine.';
+  }
+  function render() {
+    const fresh = items.filter(item => item.file);
+    payload.replaceChildren(...fresh.map(item => {
+      const input = document.createElement('input');
+      input.type = 'hidden';
+      input.name = 'photo';
+      input.value = item.encoded;
+      return input;
+    }));
+    const slots = items.map(item => item.file ? 'n' + fresh.indexOf(item) : item.slot).join(',');
+    if (order) order.value = slots;
+    save.disabled = busy || !items.length || slots === original;
+    if (picker) picker.disabled = busy || items.length === maxPhotos;
+    items.forEach((item, index) => {
+      if (!item.caption) {
+        item.row.tabIndex = -1;
+        item.caption = document.createElement('strong');
+        const controls = document.createElement('div');
+        controls.className = 'photo-controls';
+        const info = document.createElement('div');
+        item.up = control('↑', 'Monter la photo', event => change(item, -1, event));
+        item.down = control('↓', 'Descendre la photo', event => change(item, 1, event));
+        item.cover = control('Mettre en vitrine', null, event => change(item, -items.indexOf(item), event));
+        controls.append(item.up, item.down);
+        if (item.file) {
+          item.remove = control('×', 'Retirer la nouvelle photo', () => {
+            items.splice(items.indexOf(item), 1);
+            URL.revokeObjectURL(item.url);
+            render();
+            picker.focus();
+            status.textContent = 'Photo retirée.';
+          });
+          controls.append(item.remove);
+        }
+        info.append(item.caption, controls, item.cover);
+        item.row.append(info);
+      }
+      item.caption.textContent = index === 0 ? 'Photo vitrine' : 'Photo ' + (index + 1);
+      item.up.disabled = busy || index === 0;
+      item.down.disabled = busy || index === items.length - 1;
+      item.cover.hidden = index === 0;
+      item.cover.disabled = busy;
+      if (item.remove) item.remove.disabled = busy;
+    });
+    preview.replaceChildren(...items.map(item => item.row));
+  }
+  picker?.addEventListener('change', async () => {
+    const files = [...picker.files];
+    picker.value = '';
     if (!files.length) return;
-    if (extras.files.length > Number(extras.dataset.photoExtras) || files.length > maxPhotos) {
+    if (items.length + files.length > maxPhotos) {
       status.textContent = 'Trop de photos sélectionnées.';
       return;
     }
@@ -72,45 +129,44 @@ for (const extras of document.querySelectorAll('[data-photo-extras]')) {
       status.textContent = 'Choisissez une photo de moins de 32 Mo.';
       return;
     }
+    busy = true;
+    render();
     status.textContent = 'Préparation des photos…';
     try {
-      const limit = Math.floor(photoLimit / files.length);
+      const retained = items.filter(item => item.file);
+      const allFiles = [...retained.map(item => item.file), ...files];
+      const limit = Math.floor(photoLimit / allFiles.length);
       const prepared = [];
-      for (const file of files) {
+      for (const file of allFiles) {
         const jpeg = await resizedJpeg(file, limit);
-        const encoded = await encodedPhoto(jpeg);
-        if (current !== selection) return;
-        prepared.push({ jpeg, encoded });
+        prepared.push({ file, jpeg, encoded: await encodedPhoto(jpeg) });
       }
-      for (const [index, { jpeg, encoded }] of prepared.entries()) {
-        const input = document.createElement('input');
-        input.type = 'hidden';
-        input.name = 'photo';
-        input.value = encoded;
-        payload.append(input);
-        const img = document.createElement('img');
-        const figure = document.createElement('figure');
-        const caption = document.createElement('figcaption');
-        img.src = URL.createObjectURL(jpeg);
-        previewUrls.push(img.src);
+      prepared.forEach(({ file, jpeg, encoded }, index) => {
+        const item = retained[index] ?? { file, row: document.createElement('li') };
+        if (item.url) URL.revokeObjectURL(item.url);
+        const img = item.row.querySelector('img') ?? document.createElement('img');
+        item.url = URL.createObjectURL(jpeg);
+        item.encoded = encoded;
+        img.src = item.url;
         img.width = 160;
         img.height = 200;
         img.decoding = 'async';
         img.alt = '';
-        caption.textContent = cover && index === 0 ? 'Couverture' : 'Photo supplémentaire';
-        figure.append(img, caption);
-        preview.append(figure);
-      }
-      preview.hidden = false;
-      status.textContent = files.length === 1 ? 'Photo prête.' : files.length + ' photos prêtes.';
-      button.disabled = false;
+        if (!retained[index]) {
+          item.row.append(img);
+          items.push(item);
+        }
+      });
+      status.textContent = items.length + ' / ' + maxPhotos + ' photos.';
     } catch {
-      if (current === selection) status.textContent = 'Impossible de préparer toutes les photos. Essayez d’autres images.';
+      status.textContent = 'Impossible de préparer toutes les photos. Essayez d’autres images.';
+    } finally {
+      busy = false;
+      render();
     }
-  }
-  cover?.addEventListener('change', prepare);
-  extras.addEventListener('change', prepare);
-  form.addEventListener('submit', event => {
-    if (button.disabled || !payload.childElementCount) event.preventDefault();
   });
+  form.addEventListener('submit', event => {
+    if (save.disabled) event.preventDefault();
+  });
+  render();
 }

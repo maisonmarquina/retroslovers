@@ -1,6 +1,6 @@
 import { brandName } from './brand.js';
 import { categories, sizes } from './catalog.js';
-import { demoPhotoPath } from './photos.js';
+import { demoPhotoPath, maxPhotos, photoRevision } from './photos.js';
 import type { SellerKind } from './sellers.js';
 
 export const views = ['worlds', 'studio', 'cercle', 'resale', 'invitations'] as const;
@@ -105,12 +105,17 @@ export function pieceDetails(piece: Piece) {
     photos.map((image, i) => '<li id="photo-' + (i + 1) + '">' + image + '</li>').join('') + '</ul>' +
     sellerBadge(piece.seller_kind) + classificationLabel(piece) + '<p>' + esc(piece.description) + '</p></article>';
 }
-export function photoFields(cover: boolean, extraSlots: number) {
-  return (cover ? '<label>Ajouter une photo de couverture<input type="file" accept="image/*" data-photo-picker required></label>' : '') +
-    '<label>Photos supplémentaires (' + extraSlots + ' maximum)<input type="file" accept="image/*" data-photo-extras="' +
-    extraSlots + '" multiple' + (cover ? '' : ' required') + '></label>' +
-    '<div data-photo-payload hidden></div><div class="photo-preview" hidden></div>' +
-    '<span data-photo-status role="status"></span><noscript>Activez JavaScript pour ajouter des photos.</noscript>';
+export function photoFields(existing: readonly string[] = []) {
+  return '<div class="photo-editor" data-photo-editor><p>Jusqu’à ' + maxPhotos +
+    ' photos. La première est la photo vitrine.</p>' +
+    '<ol class="photo-preview" aria-label="Ordre des photos">' + existing.map(url =>
+      '<li>' + photo(url, '', { size: 'thumb' }) + '</li>').join('') + '</ol>' +
+    (existing.length < maxPhotos ? '<label>' + (existing.length ? 'Ajouter des photos' : 'Ajouter une photo ou plusieurs') +
+      '<input type="file" accept="image/*" data-photo-picker multiple></label>' : '') +
+    (existing.length ? '<input type="hidden" name="photo_revision" value="' + photoRevision(existing) +
+      '"><input type="hidden" name="photo_order" value="">' : '') +
+    '<div data-photo-payload hidden></div><p data-photo-status role="status"></p>' +
+    '<noscript>Activez JavaScript pour modifier les photos.</noscript></div>';
 }
 export function lookItems(items: LookItem[], ownerKind?: SellerKind, size: PhotoSize = 'card') {
   return '<ul class="items' + (size === 'thumb' ? ' items-thumb' : '') + '">' + items.map((item, i) => {
