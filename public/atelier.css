@@ -29,3 +29,10 @@ input:not([type=checkbox]),textarea,select{padding:.55rem;color:inherit;backgrou
 button,.action{display:inline-block;border:1px solid currentColor;background:transparent;color:inherit;padding:.55rem .8rem;text-decoration:none;cursor:pointer}
 button:hover,.action:hover{background:#0001}
 .notice{border-left:4px solid #5e3b22;padding:.75rem 1rem;background:#fffefa}
+.seller-badge{display:inline-block;border:1px solid currentColor;padding:.15em .5em;font-size:.8rem;font-weight:600}
+dl{display:grid;grid-template-columns:auto 1fr;gap:.5rem 1rem}
+dd{margin:0;overflow-wrap:anywhere}
+table{width:100%;border-collapse:collapse}
+td,th{padding:.5rem;border-bottom:1px solid currentColor;text-align:left}
+.table-wrap{overflow:auto}
+@media print{nav,.action{display:none}}

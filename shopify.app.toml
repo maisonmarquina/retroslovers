@@ -1,6 +1,6 @@
 # Replace these placeholders with the Dev Dashboard app client ID and Render origin.
 client_id = "REPLACE_WITH_SHOPIFY_CLIENT_ID"
-name = "Atelier Marquina"
+name = "Atelier Alba De Rosa"
 application_url = "https://atelier-marquina.onrender.com/health"
 embedded = false
 

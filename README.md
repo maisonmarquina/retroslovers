@@ -1,6 +1,6 @@
 # retroslovers
 
-Atelier Marquina : app Shopify (Univers, Studio, Cercle et Revente) et invitations privées, sur un seul serveur Node/Postgres.
+Atelier Alba De Rosa : app Shopify (Univers, Studio, Cercle et Revente) et invitations privées, sur un seul serveur Node/Postgres.
 
 ## Développement
 

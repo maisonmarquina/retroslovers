@@ -1,6 +1,8 @@
 import Stripe from 'stripe';
+import { brandName } from './brand.js';
 import type { Config } from './config.js';
 import { memberId } from './security.js';
+import { legalText, type SaleEvent, type SellerProfile } from './sellers.js';
 
 export interface Product { id: string; title: string; url: string; image: string | null }
 export interface Shopify {
@@ -11,19 +13,39 @@ export interface Mail {
   invite(email: string, url: string): Promise<void>;
 }
 export interface Payment {
-  account(member: string): Promise<string>;
+  account(member: string, seller: SellerProfile): Promise<string>;
   onboard(account: string): Promise<string>;
   ready(account: string): Promise<boolean>;
-  checkout(input: { listing: string; price: number; title: string; account: string; fee: number }): Promise<{ id: string; url: string }>;
-  event(body: Buffer, signature: string): { id: string; state: 'sold' | 'available' } | null;
+  checkout(input: { listing: string; price: number; title: string; account: string; fee: number; seller: SellerProfile }): Promise<{ id: string; url: string }>;
+  event(body: Buffer, signature: string): SaleEvent | null;
 }
 
-export function paymentEvent(stripe: Stripe, secret: string, body: Buffer, signature: string) {
+export function accountParams(member: string, seller: SellerProfile, country: string): Stripe.AccountCreateParams {
+  return { type: 'express', country, business_type: seller.kind,
+    capabilities: { card_payments: { requested: true }, transfers: { requested: true } },
+    metadata: { shopify_customer: member },
+    ...(seller.kind === 'company' ? { company: {
+      name: seller.name, address: { ...seller.address, line2: seller.address.line2 ?? undefined, state: seller.address.state ?? undefined },
+      registration_number: seller.siret, tax_id: seller.siret.slice(0, 9),
+      ...(seller.vatId ? { vat_id: seller.vatId } : {})
+    } } : {}) };
+}
+
+export function paymentEvent(stripe: Stripe, secret: string, body: Buffer, signature: string): SaleEvent | null {
   const event = stripe.webhooks.constructEvent(body, signature, secret);
   if (event.type === 'checkout.session.completed' && event.data.object.payment_status === 'paid') {
-    return { id: event.data.object.id, state: 'sold' as const };
+    const session = event.data.object;
+    const name = session.customer_details?.name;
+    const address = session.customer_details?.address;
+    return { id: session.id, state: 'sold', listing: session.metadata?.atelier_listing, occurredAt: new Date(event.created * 1000),
+      gross: session.amount_total, currency: session.currency,
+      buyer: name && address?.line1 && address.city && address.postal_code && address.country ?
+        { name, address: { ...address, line1: address.line1, city: address.city, postal_code: address.postal_code, country: address.country } } : undefined };
   }
-  if (event.type === 'checkout.session.expired') return { id: event.data.object.id, state: 'available' as const };
+  if (event.type === 'checkout.session.expired') {
+    const session = event.data.object;
+    return { id: session.id, state: 'available', ...(session.metadata?.atelier_listing ? { listing: session.metadata.atelier_listing } : {}) };
+  }
   return null;
 }
 
@@ -96,7 +118,7 @@ export function createServices(config: Config): { shopify: Shopify; payment: Pay
     const customers = new Map<string, string>();
     return {
       shopify: {
-        async products() { return [{ id: 'demo-jacket', title: 'Veste Atelier', url: 'https://' + config.shop, image: null }]; },
+        async products() { return [{ id: 'demo-jacket', title: 'Veste ' + brandName, url: 'https://' + config.shop, image: null }]; },
         async customer(email) {
           if (!customers.has(email)) customers.set(email, String(BigInt('0x' + Buffer.from(await crypto.subtle.digest('SHA-256', Buffer.from(email))).subarray(0, 7).toString('hex')) + 1000n));
           return customers.get(email)!;
@@ -123,18 +145,17 @@ export function createServices(config: Config): { shopify: Shopify; payment: Pay
         const response = await fetch('https://api.resend.com/emails', {
           method: 'POST',
           headers: { Authorization: 'Bearer ' + config.resendKey, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ from: config.resendFrom, to: [email], subject: 'Votre invitation à l’Atelier Marquina',
-            text: 'Une amie vous invite à découvrir le vestiaire féminin de l’Atelier Marquina. Ce lien personnel expire dans sept jours : ' + url }),
+          body: JSON.stringify({ from: config.resendFrom, to: [email], subject: 'Votre invitation chez ' + brandName,
+            text: 'Une amie vous invite à découvrir le vestiaire féminin d’' + brandName + '. Ce lien personnel expire dans sept jours : ' + url }),
           signal: AbortSignal.timeout(10000)
         });
         if (!response.ok) throw new Error('Resend rejected the invitation');
       }
     },
     payment: {
-      async account(member) {
-        const account = await stripe.accounts.create({ type: 'express', country: config.sellerCountry,
-          capabilities: { card_payments: { requested: true }, transfers: { requested: true } },
-          metadata: { shopify_customer: member } }, { idempotencyKey: config.shop + ':account:' + member });
+      async account(member, seller) {
+        const account = await stripe.accounts.create(accountParams(member, seller, config.sellerCountry),
+          { idempotencyKey: config.shop + ':seller-account:' + member });
         return account.id;
       },
       async onboard(account) {
@@ -144,12 +165,16 @@ export function createServices(config: Config): { shopify: Shopify; payment: Pay
         const result = await stripe.accounts.retrieve(account);
         return result.charges_enabled && result.payouts_enabled && result.capabilities?.transfers === 'active';
       },
-      async checkout({ listing, price, title, account, fee }) {
+      async checkout({ listing, price, title, account, fee, seller }) {
         const session = await stripe.checkout.sessions.create({
           mode: 'payment', payment_method_types: ['card'], success_url: returnUrl, cancel_url: returnUrl,
           expires_at: Math.floor(Date.now() / 1000) + 31 * 60,
           line_items: [{ quantity: 1, price_data: { currency: 'eur', unit_amount: price, product_data: { name: title } } }],
           client_reference_id: listing,
+          metadata: { atelier_listing: listing },
+          locale: 'fr',
+          ...(seller.kind === 'company' ? { billing_address_collection: 'required' as const } : {}),
+          custom_text: { submit: { message: legalText(seller) } },
           payment_intent_data: { transfer_data: { destination: account }, application_fee_amount: fee }
         });
         if (!session.url) throw new Error('Stripe Checkout URL unavailable');

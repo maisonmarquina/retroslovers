@@ -1,4 +1,6 @@
+import { brandName } from './brand.js';
 import { categories, sizes } from './catalog.js';
+import type { SellerKind } from './sellers.js';
 
 export const views = ['worlds', 'studio', 'cercle', 'resale', 'invitations'] as const;
 export type View = typeof views[number];
@@ -8,7 +10,7 @@ export const labels: Record<View, string> = {
 export const worlds = [
   ['vintage', 'Les Archives · Vintage', 'Des pièces femme choisies pour leur histoire.'],
   ['selection', 'La Sélection · Contemporain', 'Un regard sur le vestiaire féminin contemporain.'],
-  ['signature', 'La Signature', 'Les créations de la Maison Marquina pour le vestiaire féminin.']
+  ['signature', 'La Signature', 'Les créations d’' + brandName + ' pour le vestiaire féminin.']
 ] as const;
 
 export function esc(value: unknown) {
@@ -45,26 +47,31 @@ export function photo(url: string | null, title: string) {
 }
 export function layout(origin: string, title: string, content: string, nav?: string, current?: View, notice?: string) {
   return '<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
-    '<meta name="referrer" content="no-referrer"><title>' + esc(title) + ' · Atelier Marquina</title><link rel="stylesheet" href="' +
-    esc(origin) + '/atelier.css"></head><body><main><header><p class="eyebrow">Maison Marquina / Espace membres</p><h1>' + esc(title) +
-    '</h1></header>' + (nav ? '<nav aria-label="Sections de l’Atelier">' + views.map(view =>
+    '<meta name="referrer" content="no-referrer"><title>' + esc(title) + ' · ' + esc(brandName) + '</title><link rel="stylesheet" href="' +
+    esc(origin) + '/atelier.css"></head><body><main><header><p class="eyebrow">' + esc(brandName) + ' / Espace membres</p><h1>' + esc(title) +
+    '</h1></header>' + (nav ? '<nav aria-label="Sections d’' + esc(brandName) + '">' + views.map(view =>
       '<a href="' + esc(nav + '/' + view) + '"' + (view === current ? ' aria-current="page"' : '') + '>' + labels[view] + '</a>').join('') + '</nav>' : '') +
     (notice ? '<p class="notice" role="status">' + esc(notice) + '</p>' : '') + content + '</main></body></html>';
 }
 
 export interface Classification { category: keyof typeof categories | null; size: string | null }
-export interface Piece extends Classification { id: string; title: string; description: string; photo_url: string; world: string }
-export interface LookItem { title: string; image: string | null; url?: string }
+export interface Piece extends Classification { id: string; title: string; description: string; photo_url: string; world: string; seller_kind?: SellerKind }
+export interface LookItem { title: string; image: string | null; url?: string; world?: string }
+export function sellerBadge(kind?: SellerKind) {
+  return '<span class="seller-badge">' + (kind === 'company' ? 'Pro' : 'Particulière') + '</span>';
+}
 export function classificationLabel({ category, size }: Classification) {
   return category && size ? '<p>' + esc(categories[category] + ' · ' + size) + '</p>' : '';
 }
 export function pieceCard(piece: Piece) {
-  return '<article>' + photo(piece.photo_url, piece.title) + '<h3>' + esc(piece.title) + '</h3>' +
-    classificationLabel(piece) + '<p>' + esc(piece.description) + '</p></article>';
+  return '<article class="' + esc(piece.world) + '">' + photo(piece.photo_url, piece.title) + '<h3>' + esc(piece.title) + '</h3>' +
+    sellerBadge(piece.seller_kind) + classificationLabel(piece) + '<p>' + esc(piece.description) + '</p></article>';
 }
-export function lookItems(items: LookItem[]) {
+export function lookItems(items: LookItem[], ownerKind?: SellerKind) {
   return '<ul class="items">' + items.map(item => {
     const url = item.url && httpsUrl(item.url);
-    return '<li>' + photo(item.image, item.title) + (url ? link(url, item.title, true) : esc(item.title)) + '</li>';
+    const world = worlds.some(([key]) => key === item.world) ? ' class="' + item.world + '"' : '';
+    return '<li' + world + '>' + photo(item.image, item.title) + (url ? link(url, item.title, true) : esc(item.title)) +
+      ' ' + sellerBadge(url || item.world === 'signature' ? 'company' : ownerKind) + '</li>';
   }).join('') + '</ul>';
 }
