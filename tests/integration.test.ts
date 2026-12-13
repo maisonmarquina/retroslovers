@@ -23,6 +23,7 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
   beforeAll(async () => {
     admin = new Pool({ connectionString });
     await admin.query('CREATE SCHEMA ' + schema);
+    await admin.query('ALTER DEFAULT PRIVILEGES IN SCHEMA ' + schema + ' GRANT SELECT ON TABLES TO PUBLIC');
     db = new Pool({ connectionString, options: '-c search_path=' + schema });
     await migrate(db);
     await migrate(db);
@@ -41,9 +42,9 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
       await admin.end();
     }
   });
-  async function request(path: string, body?: Record<string, string> | URLSearchParams) {
-    const response = await fetch(url + path, body ? { method: 'POST', body: new URLSearchParams(body) } : undefined);
-    return { status: response.status, html: await response.text() };
+  async function request(path: string, body?: Record<string, string> | URLSearchParams, headers?: Record<string, string>) {
+    const response = await fetch(url + path, body ? { method: 'POST', body: new URLSearchParams(body), headers } : undefined);
+    return { status: response.status, html: await response.text(), headers: response.headers };
   }
   const post = (member: string, view: string, body: Record<string, string>) =>
     request('/dev/' + member + '/' + view, { ...body, _csrf: formToken(config.clientSecret, member) });
@@ -54,11 +55,40 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
   const individual = { action: 'onboard', kind: 'individual', name: 'Camille Test', birth: '1990-01-01', ...address };
   const company = { action: 'onboard', kind: 'company', name: 'Maison Test', email: 'atelier@example.test',
     siret: '73282932000074', vat: 'FR44732829320', regime: 'taxable', rate: '20', ...address };
-  const signed = (id: string) => {
+  const signed = (id: string, extra: Record<string, string> = {}) => {
     const q = { logged_in_customer_id: id, path_prefix: config.prefix, shop: config.shop, timestamp: String(Math.floor(Date.now() / 1000)) };
-    return new URLSearchParams({ ...q, signature: createHmac('sha256', config.clientSecret)
-      .update(Object.entries(q).map(([key, value]) => key + '=' + value).join('')).digest('hex') });
+    const params = { ...q, ...extra };
+    return new URLSearchParams({ ...params, signature: createHmac('sha256', config.clientSecret)
+      .update(Object.entries(params).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
+        .map(([key, value]) => key + '=' + value).join('')).digest('hex') });
   };
+
+  it('enforces proxy auth before body parsing and limits writes per signed member', async () => {
+    expect((await request('/proxy/resale', { unused: 'x'.repeat(20_000) })).status).toBe(401);
+    expect((await request('/proxy/worlds?' + signed('11', { unknown: '1' }))).status).toBe(401);
+    const year = new Date().getFullYear().toString();
+    expect((await request('/proxy/dac7.csv?' + signed('3', { year }))).status).toBe(200);
+    const worlds = await request('/proxy/worlds?' + signed(''));
+    expect(worlds.headers.get('content-security-policy')).toContain("frame-ancestors 'self' https://" + config.shop);
+    expect(worlds.headers.get('content-security-policy')).toContain("script-src 'self'");
+    const path = '/proxy/cercle?' + signed('801');
+    const body = { action: 'follow', member: '801', _csrf: formToken(config.clientSecret, '801') };
+    for (let i = 0; i < 30; i++) expect((await request(path, body)).status).toBe(400);
+    const blocked = await request(path, body);
+    expect(blocked.status).toBe(429);
+    expect(Number(blocked.headers.get('retry-after'))).toBeGreaterThan(0);
+    expect((await request('/proxy/cercle?' + signed('802'), { ...body, _csrf: 'wrong' })).status).toBe(403);
+  });
+
+  it('keeps Atelier SQL tables protected by RLS and without public or API-role grants', async () => {
+    const { rows } = await db.query(`SELECT c.relrowsecurity AS rls, NOT EXISTS (
+      SELECT FROM aclexplode(c.relacl) a LEFT JOIN pg_roles r ON r.oid=a.grantee
+      WHERE a.grantee=0 OR r.rolname IN ('anon','authenticated','service_role')
+    ) AS private FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+    WHERE n.nspname=$1 AND c.relkind='r'`, [schema]);
+    expect(rows).toHaveLength(9);
+    expect(rows).toEqual(Array(9).fill({ rls: true, private: true }));
+  });
 
   it('authenticates proxy requests, verifies form CSRF, and enforces Maison-only Signature in app and DB', async () => {
     expect((await request('/health')).html).toBe('ok');
@@ -91,6 +121,10 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
     expect((await request('/proxy/worlds?' + signed(''), body)).status).toBe(403);
     expect((await request(route, { ...body, photo: 'https://example.test/upload.jpg' })).status).toBe(400);
     expect((await request(route, { ...body, photo: Buffer.from('<svg/>').toString('base64url') })).status).toBe(400);
+    expect((await request(route, { ...body, photo: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0xff, 0xd9]).toString('base64url') })).status).toBe(400);
+    const oversizedFrame = Buffer.from(image, 'base64url');
+    oversizedFrame.writeUInt16BE(1601, oversizedFrame.indexOf(Buffer.from([0xff, 0xc0])) + 7);
+    expect((await request(route, { ...body, photo: oversizedFrame.toString('base64url') })).status).toBe(400);
     expect((await request(route, { ...body, photo: 'a'.repeat(photoFormLimit) })).status).toBe(413);
     const published = await request(route, body);
     expect(published.status).toBe(200);
@@ -265,6 +299,7 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
     expect((await request(path)).html).toContain('Votre invitation');
     expect((await request(path)).html).toContain('Une amie vous invite à découvrir le vestiaire féminin d’Atelier Alba De Rosa.');
     const accept = { action: 'accept', first: 'Camille', last: 'Martin', email: 'ami@example.test' };
+    expect((await request(path, accept, { 'sec-fetch-site': 'cross-site' })).status).toBe(403);
     expect((await request(path, { ...accept, email: 'different@example.test' })).status).toBe(400);
     const accepted = await Promise.all([request(path, accept), request(path, accept)]);
     expect(accepted.map(r => r.status).sort()).toEqual([200, 410]);
