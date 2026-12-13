@@ -27,9 +27,13 @@ form{display:grid;gap:.7rem;max-width:36rem;margin:.8rem 0;justify-items:start}
 label,fieldset{display:grid;gap:.25rem;width:100%}
 fieldset{border:1px solid currentColor;padding:.7rem}
 input:not([type=checkbox]),textarea,select{padding:.55rem;color:inherit;background:#fff;border:1px solid currentColor;font:inherit;width:100%}
-.photo-preview:not([hidden]){display:flex;flex-wrap:wrap;gap:.5rem}
-.photo-preview figure{width:6rem;margin:0}
+.photo-editor{width:100%;min-width:0}
+.photo-preview{display:grid;gap:.5rem;list-style:none;padding:0}
+.photo-preview li{display:grid;grid-template-columns:3.75rem 1fr;align-items:start;gap:.65rem;border:1px solid currentColor;padding:.5rem}
 .photo-preview img{display:block}
+.photo-controls{display:flex;flex-wrap:wrap;gap:.25rem;margin:.25rem 0}
+.photo-preview button{min-width:2.75rem;min-height:2.75rem;padding:.3rem .45rem;letter-spacing:normal}
+.photo-preview button[hidden]{display:none}
 .piece-preview{color:inherit}
 .piece-details{max-width:38rem}
 .photo-gallery,.gallery-links{display:flex;list-style:none;margin:.65rem 0;padding:0}

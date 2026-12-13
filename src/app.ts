@@ -5,7 +5,7 @@ import type { Pool } from 'pg';
 import { atelier, HttpError } from './atelier.js';
 import { brandName } from './brand.js';
 import type { Config } from './config.js';
-import { maxPhotos, photoFormLimit } from './photos.js';
+import { photoFormLimit } from './photos.js';
 import { annualCsv, annualSales, annualTable } from './reporting.js';
 import { addressLabel, euros, invoiceAmounts, invoiceNumber, legalText } from './sellers.js';
 import { createServices } from './services.js';
@@ -169,16 +169,16 @@ export function createApp(db: Pool, config: Config, services = createServices(co
         throw new HttpError(403, 'Connectez-vous pour continuer.');
       }
       if (req.body.action !== 'add-photos') throw new HttpError(400, 'Requête non valide.');
-      await service.addPiecePhotos(id, member, req.body.photo);
-      notice = 'Photos ajoutées.';
+      await service.savePiecePhotos(id, member, req.body);
+      notice = req.body.photo_order === undefined ? 'Photos ajoutées.' : 'Photos enregistrées.';
     }
     const piece = await service.piece(id);
     if (!piece) throw new HttpError(404, 'Pièce introuvable.');
-    const slots = maxPhotos - 1 - piece.extra_photo_urls.length;
-    const canAdd = member === piece.owner_id && slots > 0;
-    const editor = canAdd ? '<section><h2>Ajouter des photos</h2>' +
-      form('add-photos', photoFields(false, slots) + '<button disabled>Ajouter</button>', formToken(config.clientSecret, member)) + '</section>' : '';
-    res.send(layout(config.origin, piece.title, pieceDetails(piece) + editor, base, undefined, notice, canAdd ? base + '/photo-upload.js' : undefined));
+    const canEdit = member === piece.owner_id;
+    const editor = canEdit ? '<section><h2>Organiser les photos</h2>' +
+      form('add-photos', photoFields([piece.photo_url, ...piece.extra_photo_urls]) +
+        '<button data-photo-save disabled>Enregistrer les photos</button>', formToken(config.clientSecret, member)) + '</section>' : '';
+    res.send(layout(config.origin, piece.title, pieceDetails(piece) + editor, base, undefined, notice, canEdit ? base + '/photo-upload.js' : undefined));
   }
   app.get('/proxy/photo-upload.js', (req, res) => {
     if (!proxyMember(res)) throw new HttpError(403, 'Connectez-vous pour continuer.');
