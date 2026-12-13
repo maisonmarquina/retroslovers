@@ -105,6 +105,45 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
     expect((await request('/proxy/worlds?' + signed(''))).html).toContain('src="https://example.test/archive.jpg"');
   });
 
+  it('publishes ordered galleries, links them from worlds and resale, and caps owner additions at five', async () => {
+    const owner = '19';
+    const worldPath = '/proxy/worlds?' + signed(owner);
+    const body = new URLSearchParams({ action: 'piece', world: 'vintage', title: 'Galerie vintage', category: 'outerwear', size: 'FR 38',
+      _csrf: formToken(config.clientSecret, owner) });
+    for (let i = 0; i < 6; i++) body.append('photo', image);
+    expect((await request(worldPath, body)).status).toBe(400);
+    body.set('photo', image);
+    body.append('photo', 'not-a-jpeg');
+    expect((await request(worldPath, body)).status).toBe(400);
+    body.set('photo', image);
+    body.append('photo', image);
+    const published = await request(worldPath, body);
+    expect(published.status).toBe(200);
+    const { rows: [piece] } = await db.query("SELECT id, photo_url, extra_photo_urls FROM pieces WHERE owner_id=$1 AND title='Galerie vintage'", [owner]);
+    const detail = '/proxy/piece/' + piece.id;
+    expect(published.html).toContain('/apps/atelier/piece/' + piece.id);
+    expect((await request(detail)).status).toBe(401);
+    const publicGallery = await request(detail + '?' + signed(''));
+    expect(publicGallery.status).toBe(200);
+    expect(publicGallery.html.indexOf(piece.photo_url)).toBeLessThan(publicGallery.html.indexOf(piece.extra_photo_urls[0]));
+    expect(publicGallery.html).not.toContain('Ajouter des photos');
+    expect((await request(detail + '?' + signed(owner))).html).toContain('Ajouter des photos');
+    const addition = (member: string) => new URLSearchParams({ action: 'add-photos', _csrf: formToken(config.clientSecret, member), photo: image });
+    expect((await request(detail + '?' + signed('20'), addition('20'))).status).toBe(403);
+    expect((await request(detail + '?' + signed(owner), { action: 'add-photos', photo: image })).status).toBe(403);
+    const three = addition(owner);
+    three.append('photo', image);
+    three.append('photo', image);
+    expect((await request(detail + '?' + signed(owner), three)).html).toContain('Photos ajoutées.');
+    expect((await request(detail + '?' + signed(owner), addition(owner))).status).toBe(400);
+    const fullGallery = (await request(detail + '?' + signed(owner))).html;
+    expect(fullGallery.match(/id="photo-\d"/g)).toHaveLength(5);
+    expect(fullGallery).not.toContain('Ajouter des photos');
+    await post(owner, 'resale', individual);
+    await post(owner, 'resale', { action: 'list', piece: piece.id, price: '14' });
+    expect((await request('/dev/20/resale')).html).toContain('/dev/20/piece/' + piece.id);
+  });
+
   it('only allows women’s categories and size pairs in publication, resale and PostgreSQL', async () => {
     const piece = { action: 'piece', title: 'Robe du soir', photo: image, world: 'selection' };
     expect((await post('12', 'worlds', { ...piece, category: 'menswear', size: 'FR 38' })).status).toBe(400);

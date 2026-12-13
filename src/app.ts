@@ -5,12 +5,14 @@ import type { Pool } from 'pg';
 import { atelier, HttpError } from './atelier.js';
 import { brandName } from './brand.js';
 import type { Config } from './config.js';
-import { photoFormLimit } from './photos.js';
+import { maxPhotos, photoFormLimit } from './photos.js';
 import { annualCsv, annualSales, annualTable } from './reporting.js';
 import { addressLabel, euros, invoiceAmounts, invoiceNumber, legalText } from './sellers.js';
 import { createServices } from './services.js';
 import { formToken, memberId, safeEqual, verifyProxy } from './security.js';
-import { button, esc, field, form, labels, layout, link, lookItems, sellerBadge, views, type View } from './ui.js';
+import { button, esc, field, form, labels, layout, link, lookItems, photoFields, pieceDetails, sellerBadge, views, type View } from './ui.js';
+
+const photoSurface = /^\/(worlds|piece\/[a-f0-9-]{36})\/?$/i;
 
 function viewFor(value: string): View {
   if (!views.includes(value as View)) throw new HttpError(404, 'Page introuvable.');
@@ -41,11 +43,14 @@ export function createApp(db: Pool, config: Config, services = createServices(co
   const normalForm = express.urlencoded({ extended: false, limit: '12kb', parameterLimit: 30 });
   const photoForm = express.urlencoded({ extended: false, limit: photoFormLimit, parameterLimit: 30, inflate: false });
   app.use((req, res, next) => {
-    if (req.method === 'POST' && req.path.toLowerCase().replace(/\/$/, '') === '/proxy/worlds') {
+    if (req.method === 'POST' && /^\/proxy\//i.test(req.path) && photoSurface.test(req.path.slice('/proxy'.length))) {
       if (!proxyMember(req)) throw new HttpError(403, 'Connectez-vous pour continuer.');
       return photoForm(req, res, next);
     }
-    if (config.fake && req.method === 'POST' && /^\/dev\/[1-9][0-9]{0,19}\/worlds\/?$/i.test(req.path)) return photoForm(req, res, next);
+    if (config.fake && req.method === 'POST') {
+      const demo = /^\/dev\/[1-9][0-9]{0,19}(\/.*)$/i.exec(req.path);
+      if (demo && photoSurface.test(demo[1])) return photoForm(req, res, next);
+    }
     return normalForm(req, res, next);
   });
 
@@ -120,11 +125,32 @@ export function createApp(db: Pool, config: Config, services = createServices(co
     await surface(req, res, viewFor(req.params.view), config.prefix, id);
   };
   const photoScript = (_req: Request, res: Response) => res.sendFile(fileURLToPath(new URL('../public/photo-upload.js', import.meta.url)));
+  async function piecePage(req: Request, res: Response, base: string, id: string, member?: string) {
+    let notice: string | undefined;
+    if (req.method === 'POST') {
+      if (!member || typeof req.body?._csrf !== 'string' || !safeEqual(req.body._csrf, formToken(config.clientSecret, member))) {
+        throw new HttpError(403, 'Connectez-vous pour continuer.');
+      }
+      if (req.body.action !== 'add-photos') throw new HttpError(400, 'Requête non valide.');
+      await service.addPiecePhotos(id, member, req.body.photo);
+      notice = 'Photos ajoutées.';
+    }
+    const piece = await service.piece(id);
+    if (!piece) throw new HttpError(404, 'Pièce introuvable.');
+    const slots = maxPhotos - 1 - piece.extra_photo_urls.length;
+    const canAdd = member === piece.owner_id && slots > 0;
+    const editor = canAdd ? '<section><h2>Ajouter des photos</h2>' +
+      form('add-photos', photoFields(false, slots) + '<button disabled>Ajouter</button>', formToken(config.clientSecret, member)) + '</section>' : '';
+    res.send(layout(config.origin, piece.title, pieceDetails(piece) + editor, base, undefined, notice, canAdd ? base + '/photo-upload.js' : undefined));
+  }
   app.get('/proxy/photo-upload.js', (req, res) => {
     if (!proxyMember(req)) throw new HttpError(403, 'Connectez-vous pour continuer.');
     photoScript(req, res);
   });
   app.get('/proxy/invoice/:id', async (req, res) => privatePage(req, res, config.prefix, proxyMember(req), 'invoice', req.params.id));
+  const proxyPiece = async (req: Request<{ id: string }>, res: Response) =>
+    piecePage(req, res, config.prefix, req.params.id, proxyMember(req));
+  app.route('/proxy/piece/:id').get(proxyPiece).post(proxyPiece);
   app.route('/proxy/:view').get(proxy).post(proxy);
 
   app.get('/looks/:id', async (req, res) => {
@@ -185,6 +211,11 @@ export function createApp(db: Pool, config: Config, services = createServices(co
       await surface(req, res, viewFor(req.params.view), '/dev/' + req.params.member, req.params.member);
     };
     app.get('/dev/:member/invoice/:id', async (req, res) => privatePage(req, res, '/dev/' + req.params.member, req.params.member, 'invoice', req.params.id));
+    const demoPiece = async (req: Request<{ member: string; id: string }>, res: Response) => {
+      if (!memberId.test(req.params.member)) throw new HttpError(404, 'Membre introuvable.');
+      await piecePage(req, res, '/dev/' + req.params.member, req.params.id, req.params.member);
+    };
+    app.route('/dev/:member/piece/:id').get(demoPiece).post(demoPiece);
     app.route('/dev/:member/:view').get(demo).post(demo);
   }
   app.use((_req, _res, next) => next(new HttpError(404, 'Page introuvable.')));

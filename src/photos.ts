@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Config } from './config.js';
 
 export const photoLimit = 512 * 1024;
+export const maxPhotos = 5;
 export const photoFormLimit = Math.ceil(photoLimit * 4 / 3) + 12 * 1024;
 export const demoPhotoPath = /^\/dev\/photos\/[\da-f-]{36}\.jpg$/;
 const bucket = 'atelier-photos';
@@ -13,6 +14,19 @@ export function readPhoto(value: unknown) {
     photo[0] !== 0xff || photo[1] !== 0xd8 || photo[2] !== 0xff ||
     photo[photo.length - 2] !== 0xff || photo[photo.length - 1] !== 0xd9) return null;
   return photo;
+}
+
+export function readPhotos(value: unknown) {
+  const inputs = Array.isArray(value) ? value : [value];
+  if (inputs.length < 1 || inputs.length > maxPhotos) return null;
+  const images: Buffer[] = [];
+  let size = 0;
+  for (const input of inputs) {
+    const image = readPhoto(input);
+    if (!image || (size += image.length) > photoLimit) return null;
+    images.push(image);
+  }
+  return images;
 }
 
 export interface Photos {
