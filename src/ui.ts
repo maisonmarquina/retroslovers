@@ -1,5 +1,6 @@
 import { brandName } from './brand.js';
 import { categories, sizes } from './catalog.js';
+import { demoPhotoPath } from './photos.js';
 import type { SellerKind } from './sellers.js';
 
 export const views = ['worlds', 'studio', 'cercle', 'resale', 'invitations'] as const;
@@ -42,13 +43,14 @@ export const form = (action: string, content: string, csrf?: string, values: Rec
   Object.entries(values).map(([k, v]) => '<input type="hidden" name="' + k + '" value="' + esc(v) + '">').join('') + content + '</form>';
 
 export function photo(url: string | null, title: string) {
-  const safe = url && httpsUrl(url);
+  const safe = url && (demoPhotoPath.test(url) ? url : httpsUrl(url));
   return safe ? '<img loading="lazy" src="' + esc(safe) + '" alt="' + esc(title) + '">' : '';
 }
-export function layout(origin: string, title: string, content: string, nav?: string, current?: View, notice?: string) {
+export function layout(origin: string, title: string, content: string, nav?: string, current?: View, notice?: string, script?: string) {
   return '<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
     '<meta name="referrer" content="no-referrer"><title>' + esc(title) + ' · ' + esc(brandName) + '</title><link rel="stylesheet" href="' +
-    esc(origin) + '/atelier.css"></head><body><main><header><p class="eyebrow">' + esc(brandName) + ' / Espace membres</p><h1>' + esc(title) +
+    esc(origin) + '/atelier.css">' + (script ? '<script src="' + esc(script) + '" defer></script>' : '') +
+    '</head><body><main><header><p class="eyebrow">' + esc(brandName) + ' / Espace membres</p><h1>' + esc(title) +
     '</h1></header>' + (nav ? '<nav aria-label="Sections d’' + esc(brandName) + '">' + views.map(view =>
       '<a href="' + esc(nav + '/' + view) + '"' + (view === current ? ' aria-current="page"' : '') + '>' + labels[view] + '</a>').join('') + '</nav>' : '') +
     (notice ? '<p class="notice" role="status">' + esc(notice) + '</p>' : '') + content + '</main></body></html>';

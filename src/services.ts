@@ -1,6 +1,7 @@
 import Stripe from 'stripe';
 import { brandName } from './brand.js';
 import type { Config } from './config.js';
+import { photoStorage, type Photos } from './photos.js';
 import { memberId } from './security.js';
 import { legalText, type SaleEvent, type SellerProfile } from './sellers.js';
 
@@ -111,12 +112,14 @@ function shopify(config: Config): Shopify {
   };
 }
 
-export function createServices(config: Config): { shopify: Shopify; payment: Payment; mail: Mail } {
+export function createServices(config: Config): { shopify: Shopify; payment: Payment; mail: Mail; photos: Photos } {
+  const photos = photoStorage(config);
   const stripe = new Stripe(config.stripeKey, { timeout: 10000, maxNetworkRetries: 1 });
   const event = (body: Buffer, signature: string) => paymentEvent(stripe, config.stripeWebhook, body, signature);
   if (config.fake) {
     const customers = new Map<string, string>();
     return {
+      photos,
       shopify: {
         async products() { return [{ id: 'demo-jacket', title: 'Veste ' + brandName, url: 'https://' + config.shop, image: null }]; },
         async customer(email) {
@@ -139,6 +142,7 @@ export function createServices(config: Config): { shopify: Shopify; payment: Pay
   }
   const returnUrl = 'https://' + config.shop + config.prefix + '/resale';
   return {
+    photos,
     shopify: shopify(config),
     mail: {
       async invite(email, url) {

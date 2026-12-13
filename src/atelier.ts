@@ -3,10 +3,11 @@ import { brandName } from './brand.js';
 import { validClassification } from './catalog.js';
 import type { Config } from './config.js';
 import { transaction } from './db.js';
+import { readPhoto, type Photos } from './photos.js';
 import { canPost, inviteToken, memberId, platformFee, tokenHash, uuid } from './security.js';
 import type { Mail, Payment, Shopify } from './services.js';
 import { addressLabel, legalText, validSiret, type Buyer, type SaleEvent, type SellerKind, type SellerProfile } from './sellers.js';
-import { button, classificationFields, classificationLabel, esc, field, form, httpsUrl, link, lookItems, pieceCard, sellerBadge, worlds, type Classification, type LookItem, type Piece, type View } from './ui.js';
+import { button, classificationFields, classificationLabel, esc, field, form, link, lookItems, pieceCard, sellerBadge, worlds, type Classification, type LookItem, type Piece, type View } from './ui.js';
 
 export class HttpError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -26,7 +27,7 @@ function classification(body: Record<string, unknown>) {
 const section = (title: string, content: string) => '<section><h2>' + esc(title) + '</h2>' + content + '</section>';
 const cards = <T>(rows: T[], render: (row: T) => string) => rows.length ? '<div class="grid">' + rows.map(render).join('') + '</div>' : '<p>Rien à afficher pour le moment.</p>';
 
-type Services = { shopify: Shopify; payment: Payment; mail: Mail };
+type Services = { shopify: Shopify; payment: Payment; mail: Mail; photos: Photos };
 type Member = { shopify_id: string; display_name: string; stripe_account: string | null };
 type Look = { id: string; title: string; items: LookItem[]; shared: boolean; seller_kind?: SellerKind };
 type Invite = { inviter_id: string; email: string };
@@ -65,7 +66,7 @@ function sellerDisclosure(seller?: SellerProfile) {
     ' · ' + esc(addressLabel(seller.address)) + '.</p>' : '');
 }
 
-export function atelier(db: Pool, config: Config, { shopify, payment, mail }: Services) {
+export function atelier(db: Pool, config: Config, { shopify, payment, mail, photos }: Services) {
   async function ensureMember(id: string): Promise<Member> {
     await db.query('INSERT INTO members (shopify_id, display_name) VALUES ($1, $2) ON CONFLICT DO NOTHING', [id, 'Membre ' + id]);
     return (await db.query<Member>('SELECT * FROM members WHERE shopify_id=$1', [id])).rows[0];
@@ -83,8 +84,10 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail }: Se
       const selector = '<label>Univers<select name="world">' + worlds.filter(([world]) => canPost(world, id === config.maisonId))
         .map(([world, label]) => '<option value="' + world + '">' + label + '</option>').join('') + '</select></label>';
       return collections + section('Publier une pièce femme', editor('piece', selector + classificationFields() + field('Titre', 'title', 'text', 'required maxlength="100"') +
-        field('Lien HTTPS de la photo', 'photo', 'url', 'required maxlength="2048"') +
-        '<label>Description<textarea name="description" maxlength="1000"></textarea></label>' + button('Publier')));
+        '<label>Ajouter une photo<input type="file" accept="image/*" data-photo-picker required></label>' +
+        '<input type="hidden" name="photo"><img class="photo-preview" alt="Aperçu de la photo" hidden>' +
+        '<span data-photo-status role="status"></span><noscript>Activez JavaScript pour ajouter une photo.</noscript>' +
+        '<label>Description<textarea name="description" maxlength="1000"></textarea></label><button disabled>Publier</button>'));
     }
     if (!member) return '';
     if (view === 'studio') {
@@ -161,11 +164,13 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail }: Se
       const world = required(body.world, 15);
       const maison = world === 'signature' && id === config.maisonId;
       if (!canPost(world, maison)) throw new HttpError(403, 'Cet univers est réservé à ' + brandName + '.');
-      const photo = httpsUrl(required(body.photo, 2048));
-      if (!photo) throw invalid('La photo doit utiliser une URL HTTPS.');
+      const image = readPhoto(body.photo);
+      if (!image) throw invalid('Ajoutez une photo valide (JPEG, 512 Ko maximum après compression).');
       const { category, size } = classification(body);
+      const title = required(body.title, 100);
+      const photo = await photos.put(image);
       await db.query('INSERT INTO pieces (owner_id, world, maison, title, description, photo_url, category, size) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
-        [id, world, maison, required(body.title, 100), text(body.description, 1000), photo, category, size]);
+        [id, world, maison, title, text(body.description, 1000), photo, category, size]);
       return { notice: 'Pièce publiée.' };
     }
     if (view === 'studio' && body.action === 'look') {

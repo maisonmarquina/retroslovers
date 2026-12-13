@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { readConfig } from '../src/config.js';
 import { migrate } from '../src/db.js';
+import { photoFormLimit } from '../src/photos.js';
 import { formToken, tokenHash } from '../src/security.js';
 import { createServices } from '../src/services.js';
 
@@ -46,7 +47,7 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
   }
   const post = (member: string, view: string, body: Record<string, string>) =>
     request('/dev/' + member + '/' + view, { ...body, _csrf: formToken(config.clientSecret, member) });
-  const image = 'https://example.test/vintage.jpg';
+  const image = '_9j_4AAQSkZJRgABAQAAAQABAAD_2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL_2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL_wAARCAACAAIDASIAAhEBAxEB_8QAFQABAQAAAAAAAAAAAAAAAAAAAAb_xAAUEAEAAAAAAAAAAAAAAAAAAAAA_8QAFAEBAAAAAAAAAAAAAAAAAAAABv_EABQRAQAAAAAAAAAAAAAAAAAAAAD_2gAMAwEAAhEDEQA_AKcAPK3_2Q';
   const publish = (member: string, title: string, world = 'vintage') =>
     post(member, 'worlds', { action: 'piece', title, photo: image, world, category: 'outerwear', size: 'FR 38' });
   const address = { street: '1 rue de Test', city: 'Paris', postal: '75001' };
@@ -74,6 +75,34 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
       .rejects.toMatchObject({ code: '23514' });
     const { rows } = await db.query("SELECT world FROM pieces WHERE title IN ('Manteau','Maison','Jupe') ORDER BY world");
     expect(rows).toEqual([{ world: 'selection' }, { world: 'signature' }, { world: 'vintage' }]);
+  });
+
+  it('accepts an authenticated JPEG upload, rejects invalid uploads and still displays legacy HTTPS photos', async () => {
+    const member = '18';
+    const body = { action: 'piece', world: 'vintage', title: 'Photo ajoutée', category: 'outerwear', size: 'FR 38', photo: image,
+      _csrf: formToken(config.clientSecret, member) };
+    const route = '/proxy/worlds?' + signed(member);
+    const form = (await request(route)).html;
+    expect(form).toContain('Ajouter une photo');
+    expect(form).toContain('type="file" accept="image/*"');
+    expect(form).toContain('/apps/atelier/photo-upload.js');
+    expect(form).not.toContain('Lien HTTPS');
+    expect((await request('/proxy/photo-upload.js?' + signed(member))).status).toBe(200);
+    expect((await request('/proxy/worlds?' + signed(''), body)).status).toBe(403);
+    expect((await request(route, { ...body, photo: 'https://example.test/upload.jpg' })).status).toBe(400);
+    expect((await request(route, { ...body, photo: Buffer.from('<svg/>').toString('base64url') })).status).toBe(400);
+    expect((await request(route, { ...body, photo: 'a'.repeat(photoFormLimit) })).status).toBe(413);
+    const published = await request(route, body);
+    expect(published.status).toBe(200);
+    const { rows } = await db.query("SELECT photo_url FROM pieces WHERE owner_id=$1 AND title='Photo ajoutée'", [member]);
+    expect(rows).toHaveLength(1);
+    const path = rows[0].photo_url;
+    expect(published.html).toContain(path);
+    const stored = await fetch(url + path);
+    expect(stored.headers.get('content-type')).toBe('image/jpeg');
+    expect(Buffer.from(await stored.arrayBuffer()).toString('base64url')).toBe(image);
+    await db.query("INSERT INTO pieces (owner_id,world,title,description,photo_url) VALUES ($1,'vintage','Archive','','https://example.test/archive.jpg')", [member]);
+    expect((await request('/proxy/worlds?' + signed(''))).html).toContain('src="https://example.test/archive.jpg"');
   });
 
   it('only allows women’s categories and size pairs in publication, resale and PostgreSQL', async () => {

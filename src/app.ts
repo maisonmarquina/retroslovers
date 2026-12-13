@@ -5,6 +5,7 @@ import type { Pool } from 'pg';
 import { atelier, HttpError } from './atelier.js';
 import { brandName } from './brand.js';
 import type { Config } from './config.js';
+import { photoFormLimit } from './photos.js';
 import { annualCsv, annualSales, annualTable } from './reporting.js';
 import { addressLabel, euros, invoiceAmounts, invoiceNumber, legalText } from './sellers.js';
 import { createServices } from './services.js';
@@ -37,7 +38,16 @@ export function createApp(db: Pool, config: Config, services = createServices(co
     if (event) await service.reconcile(event);
     res.sendStatus(200);
   });
-  app.use(express.urlencoded({ extended: false, limit: '12kb', parameterLimit: 30 }));
+  const normalForm = express.urlencoded({ extended: false, limit: '12kb', parameterLimit: 30 });
+  const photoForm = express.urlencoded({ extended: false, limit: photoFormLimit, parameterLimit: 30, inflate: false });
+  app.use((req, res, next) => {
+    if (req.method === 'POST' && req.path.toLowerCase().replace(/\/$/, '') === '/proxy/worlds') {
+      if (!proxyMember(req)) throw new HttpError(403, 'Connectez-vous pour continuer.');
+      return photoForm(req, res, next);
+    }
+    if (config.fake && req.method === 'POST' && /^\/dev\/[1-9][0-9]{0,19}\/worlds\/?$/i.test(req.path)) return photoForm(req, res, next);
+    return normalForm(req, res, next);
+  });
 
   async function surface(req: Request, res: Response, view: View, base: string, id?: string) {
     const member = id ? await service.ensureMember(id) : undefined;
@@ -60,7 +70,8 @@ export function createApp(db: Pool, config: Config, services = createServices(co
     }
     const content = (member || view === 'worlds') ? await service.render(view, member, csrf, base) :
       '<p>Pour rejoindre ' + esc(brandName) + ', vous devez être connectée à votre compte Shopify.</p>' + link('/account/login', 'Se connecter', true);
-    res.send(layout(config.origin, labels[view], extra + content, base, view, notice));
+    res.send(layout(config.origin, labels[view], extra + content, base, view, notice,
+      member && view === 'worlds' ? base + '/photo-upload.js' : undefined));
   }
 
   function proxyMember(req: Request) {
@@ -108,6 +119,11 @@ export function createApp(db: Pool, config: Config, services = createServices(co
     if (req.params.view.startsWith('dac7')) return privatePage(req, res, config.prefix, id, req.params.view);
     await surface(req, res, viewFor(req.params.view), config.prefix, id);
   };
+  const photoScript = (_req: Request, res: Response) => res.sendFile(fileURLToPath(new URL('../public/photo-upload.js', import.meta.url)));
+  app.get('/proxy/photo-upload.js', (req, res) => {
+    if (!proxyMember(req)) throw new HttpError(403, 'Connectez-vous pour continuer.');
+    photoScript(req, res);
+  });
   app.get('/proxy/invoice/:id', async (req, res) => privatePage(req, res, config.prefix, proxyMember(req), 'invoice', req.params.id));
   app.route('/proxy/:view').get(proxy).post(proxy);
 
@@ -133,6 +149,12 @@ export function createApp(db: Pool, config: Config, services = createServices(co
   });
 
   if (config.fake) {
+    app.get('/dev/:member/photo-upload.js', photoScript);
+    app.get('/dev/photos/:name', (req, res) => {
+      const image = services.photos.demo?.(req.path);
+      if (!image) throw new HttpError(404, 'Photo introuvable.');
+      res.type('jpeg').send(image);
+    });
     app.get('/', (_req, res) => res.send(layout(config.origin, 'Démonstration',
       link('/dev/1/worlds', 'Membre 1') + ' ' + link('/dev/2/worlds', 'Membre 2') + ' ' + link('/dev/3/worlds', brandName + ' · Administration'))));
     app.get('/dev/checkout/:session', async (req, res) => {
