@@ -19,7 +19,7 @@ Ne partager les secrets qu’avec les gestionnaires Render/Coffre de l’équipe
 
 Dans [Supabase Storage](https://supabase.com/dashboard/projects), créer un bucket public nommé `atelier-photos`, limité au type MIME `image/jpeg` et à 512 Kio par fichier. Ne pas ajouter de règle d’écriture publique : seul le serveur téléverse les images. Sur Render, renseigner `SUPABASE_URL` (URL HTTPS du projet, sans chemin) et `SUPABASE_SERVICE_ROLE_KEY` (clé serveur `service_role`).
 
-Le navigateur prépare un JPEG de 1 600 px au plus avant l’envoi. Le formulaire existant transmet la photo encodée en base64url (corps inférieur à 700 Kio), sans requête multipart via le proxy Shopify. Les photos sont publiques comme les pièces des Univers ; les anciennes URL restent affichées. En mode démo, les nouvelles photos sont stockées en mémoire jusqu’au redémarrage du serveur.
+Le navigateur prépare jusqu’à cinq JPEG recadrés en portrait 4:5 (1 600 px au plus). La première photo est la couverture ; les autres s’affichent sur la fiche de la pièce, également accessible depuis la Revente. Le formulaire transmet les photos encodées en base64url (512 Kio cumulés avant encodage et corps inférieur à 700 Kio), sans requête multipart via le proxy Shopify. Les photos sont publiques comme les pièces des Univers ; les anciennes URL restent affichées. En mode démo, les nouvelles photos sont stockées en mémoire jusqu’au redémarrage du serveur.
 
 ## Shopify : publication et installation
 

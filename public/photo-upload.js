@@ -1,6 +1,7 @@
 const photoLimit = 512 * 1024;
+const maxPhotos = 5;
 
-async function resizedJpeg(file) {
+async function resizedJpeg(file, limit = photoLimit) {
   const url = URL.createObjectURL(file);
   try {
     const image = new Image();
@@ -12,7 +13,7 @@ async function resizedJpeg(file) {
     const cropWidth = cropHeight * 4 / 5;
     const x = (image.naturalWidth - cropWidth) / 2;
     const y = (image.naturalHeight - cropHeight) / 2;
-    for (const [edge, quality] of [[1600, .85], [1600, .7], [1200, .75], [900, .7], [600, .65]]) {
+    for (const [edge, quality] of [[1600, .85], [1600, .7], [1200, .75], [900, .7], [600, .65], [400, .6]]) {
       const units = Math.max(1, Math.floor(Math.min(edge, cropHeight) / 5));
       canvas.width = units * 4;
       canvas.height = units * 5;
@@ -20,7 +21,7 @@ async function resizedJpeg(file) {
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(image, x, y, cropWidth, cropHeight, 0, 0, canvas.width, canvas.height);
       const jpeg = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', quality));
-      if (jpeg?.type === 'image/jpeg' && jpeg.size <= photoLimit) return jpeg;
+      if (jpeg?.type === 'image/jpeg' && jpeg.size <= limit) return jpeg;
     }
     throw new Error();
   } finally {
@@ -35,45 +36,71 @@ const encodedPhoto = jpeg => new Promise((resolve, reject) => {
   reader.readAsDataURL(jpeg);
 });
 
-for (const picker of document.querySelectorAll('[data-photo-picker]')) {
-  const form = picker.form;
-  const photo = form.elements.namedItem('photo');
+for (const extras of document.querySelectorAll('[data-photo-extras]')) {
+  const form = extras.form;
+  const cover = form.querySelector('[data-photo-picker]');
+  const payload = form.querySelector('[data-photo-payload]');
   const button = form.querySelector('button');
   const preview = form.querySelector('.photo-preview');
   const status = form.querySelector('[data-photo-status]');
   let selection = 0;
-  let previewUrl;
-  picker.addEventListener('change', async () => {
+  let previewUrls = [];
+  async function prepare() {
     const current = ++selection;
-    photo.value = '';
+    payload.replaceChildren();
+    preview.replaceChildren();
     button.disabled = true;
     preview.hidden = true;
-    preview.removeAttribute('src');
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    previewUrl = undefined;
+    previewUrls.forEach(url => URL.revokeObjectURL(url));
+    previewUrls = [];
     status.textContent = '';
-    const file = picker.files[0];
-    if (!file) return;
-    if (file.size > 32 * 1024 * 1024) {
+    if (cover && !cover.files.length) return;
+    const files = [...(cover?.files ?? []), ...extras.files];
+    if (!files.length) return;
+    if (extras.files.length > Number(extras.dataset.photoExtras) || files.length > maxPhotos) {
+      status.textContent = 'Trop de photos sélectionnées.';
+      return;
+    }
+    if (files.some(file => file.size > 32 * 1024 * 1024)) {
       status.textContent = 'Choisissez une photo de moins de 32 Mo.';
       return;
     }
-    status.textContent = 'Préparation de la photo…';
+    status.textContent = 'Préparation des photos…';
     try {
-      const jpeg = await resizedJpeg(file);
-      const encoded = await encodedPhoto(jpeg);
-      if (current !== selection) return;
-      photo.value = encoded;
-      previewUrl = URL.createObjectURL(jpeg);
-      preview.src = previewUrl;
+      const limit = Math.floor(photoLimit / files.length);
+      const prepared = [];
+      for (const file of files) {
+        const jpeg = await resizedJpeg(file, limit);
+        const encoded = await encodedPhoto(jpeg);
+        if (current !== selection) return;
+        prepared.push({ jpeg, encoded });
+      }
+      for (const [index, { jpeg, encoded }] of prepared.entries()) {
+        const input = document.createElement('input');
+        input.type = 'hidden';
+        input.name = 'photo';
+        input.value = encoded;
+        payload.append(input);
+        const img = document.createElement('img');
+        const figure = document.createElement('figure');
+        const caption = document.createElement('figcaption');
+        img.src = URL.createObjectURL(jpeg);
+        previewUrls.push(img.src);
+        img.alt = '';
+        caption.textContent = cover && index === 0 ? 'Couverture' : 'Photo supplémentaire';
+        figure.append(img, caption);
+        preview.append(figure);
+      }
       preview.hidden = false;
-      status.textContent = 'Photo prête.';
+      status.textContent = files.length === 1 ? 'Photo prête.' : files.length + ' photos prêtes.';
       button.disabled = false;
     } catch {
-      if (current === selection) status.textContent = 'Impossible de lire cette photo. Essayez une autre image.';
+      if (current === selection) status.textContent = 'Impossible de préparer toutes les photos. Essayez d’autres images.';
     }
-  });
+  }
+  cover?.addEventListener('change', prepare);
+  extras.addEventListener('change', prepare);
   form.addEventListener('submit', event => {
-    if (!photo.value) event.preventDefault();
+    if (button.disabled || !payload.childElementCount) event.preventDefault();
   });
 }

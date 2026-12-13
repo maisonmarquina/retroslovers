@@ -3,11 +3,11 @@ import { brandName } from './brand.js';
 import { validClassification } from './catalog.js';
 import type { Config } from './config.js';
 import { transaction } from './db.js';
-import { readPhoto, type Photos } from './photos.js';
+import { maxPhotos, readPhotos, type Photos } from './photos.js';
 import { canPost, inviteToken, memberId, platformFee, tokenHash, uuid } from './security.js';
 import type { Mail, Payment, Shopify } from './services.js';
 import { addressLabel, legalText, validSiret, type Buyer, type SaleEvent, type SellerKind, type SellerProfile } from './sellers.js';
-import { button, classificationFields, classificationLabel, esc, field, form, link, lookItems, photo, pieceCard, sellerBadge, worlds, type Classification, type LookItem, type Piece, type View } from './ui.js';
+import { button, classificationFields, classificationLabel, esc, field, form, link, lookItems, photoFields, pieceCard, piecePreview, sellerBadge, worlds, type Classification, type LookItem, type Piece, type View } from './ui.js';
 
 export class HttpError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -79,14 +79,12 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail, phot
       const contents = (await db.query<Piece>('SELECT p.*, ' + ownerKind +
         ' FROM pieces p LEFT JOIN seller_profiles s ON s.member_id=p.owner_id ORDER BY p.created_at DESC LIMIT 90')).rows;
       const collections = worlds.map(([world, title, description]) => '<section class="' + world + '"><h2>' + title + '</h2><p>' + description +
-        '</p>' + cards(contents.filter(piece => piece.world === world), pieceCard) + '</section>').join('');
+        '</p>' + cards(contents.filter(piece => piece.world === world), piece => pieceCard(piece, base)) + '</section>').join('');
       if (!member) return collections;
       const selector = '<label>Univers<select name="world">' + worlds.filter(([world]) => canPost(world, id === config.maisonId))
         .map(([world, label]) => '<option value="' + world + '">' + label + '</option>').join('') + '</select></label>';
       return collections + section('Publier une pièce femme', editor('piece', selector + classificationFields() + field('Titre', 'title', 'text', 'required maxlength="100"') +
-        '<label>Ajouter une photo<input type="file" accept="image/*" data-photo-picker required></label>' +
-        '<input type="hidden" name="photo"><img class="photo-preview" alt="Aperçu de la photo" hidden>' +
-        '<span data-photo-status role="status"></span><noscript>Activez JavaScript pour ajouter une photo.</noscript>' +
+        photoFields(true, maxPhotos - 1) +
         '<label>Description<textarea name="description" maxlength="1000"></textarea></label><button disabled>Publier</button>'));
     }
     if (!member) return '';
@@ -114,7 +112,7 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail, phot
           JOIN members m ON m.shopify_id=p.owner_id LEFT JOIN seller_profiles s ON s.member_id=p.owner_id
           WHERE f.follower_id=$1 ORDER BY p.created_at DESC LIMIT 40`, [id])
       ]);
-      return section('Fil de vos amies', cards(feed.rows, piece => '<div class="feed-photo"><p>' + esc(piece.display_name) + '</p>' + pieceCard(piece) + '</div>')) +
+      return section('Fil de vos amies', cards(feed.rows, piece => '<div class="feed-photo"><p>' + esc(piece.display_name) + '</p>' + pieceCard(piece, base) + '</div>')) +
         section('Les membres', cards(friends.rows, friend => '<article><h3>' + esc(friend.display_name) + '</h3>' +
           editor(friend.following ? 'unfollow' : 'follow', button(friend.following ? 'Ne plus suivre' : 'Suivre'), { member: friend.shopify_id }) + '</article>'));
     }
@@ -122,7 +120,7 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail, phot
       const [pieces, listings, profile] = await Promise.all([
         db.query<Piece>(`SELECT p.* FROM pieces p WHERE p.owner_id=$1 AND NOT p.maison
           AND NOT EXISTS (SELECT 1 FROM listings l WHERE l.piece_id=p.id) ORDER BY p.created_at DESC LIMIT 100`, [id]),
-        db.query<Classification & { id: string; seller_id: string; price_cents: number; state: string; title: string; photo_url: string; world: string; identity?: SellerProfile; invoice_id?: string }>(
+        db.query<Classification & { id: string; piece_id: string; seller_id: string; price_cents: number; state: string; title: string; photo_url: string; world: string; identity?: SellerProfile; invoice_id?: string }>(
           `SELECT l.*, p.title, p.photo_url, p.category, p.size, p.world, s.identity, r.listing_id AS invoice_id
           FROM listings l JOIN pieces p ON p.id=l.piece_id LEFT JOIN seller_profiles s ON s.member_id=l.seller_id
           LEFT JOIN resale_sales r ON r.listing_id=l.id AND r.invoice_sequence IS NOT NULL AND (r.buyer_id=$1 OR r.seller_id=$1)
@@ -141,7 +139,7 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail, phot
           '<label>Régime de TVA<select name="regime"><option value="taxable">TVA applicable</option><option value="exempt">Franchise en base (art. 293 B du CGI)</option></select></label>' +
           field('Taux de TVA (%) — 0 pour la franchise', 'rate', 'number', 'required min="0" max="20" step="0.01"') +
           button('Configurer Stripe · Pro'), { kind: 'company' }) + '</details>';
-      const listingsForms = pieces.rows.map(piece => '<article class="photo-card">' + photo(piece.photo_url, piece.title) + '<h3>' + esc(piece.title) + '</h3>' +
+      const listingsForms = pieces.rows.map(piece => '<article class="photo-card">' + piecePreview(piece, base) +
         classificationLabel(piece) + editor('list', (piece.category ? '' : classificationFields()) +
           field('Prix en euros', 'price', 'number', 'required step="0.01" min="1" max="100000"') + button('Mettre en vente'), { piece: piece.id }) +
         '</article>');
@@ -149,7 +147,7 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail, phot
         section('Mettre une pièce femme en vente', listingsForms.length ? '<div class="grid">' + listingsForms.join('') + '</div>'
           : '<p>Publiez d’abord une pièce femme dans Les Univers.</p>') +
         section('Les annonces', cards(listings.rows, listing => '<article class="photo-card ' + esc(listing.world) + '">' +
-          photo(listing.photo_url, listing.title) + '<h3>' + esc(listing.title) + '</h3>' +
+          piecePreview({ ...listing, id: listing.piece_id }, base) +
           sellerBadge(listing.identity?.kind) + classificationLabel(listing) + sellerDisclosure(listing.identity) + '<p>' +
           new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(listing.price_cents / 100) + '</p>' +
           (listing.state === 'sold' ? '<p>Vendue</p>' + (listing.invoice_id ? link(base + '/invoice/' + listing.invoice_id, 'Voir la facture', true) : '') : listing.state === 'reserved' ? '<p>Paiement en cours</p>' :
@@ -165,13 +163,13 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail, phot
       const world = required(body.world, 15);
       const maison = world === 'signature' && id === config.maisonId;
       if (!canPost(world, maison)) throw new HttpError(403, 'Cet univers est réservé à ' + brandName + '.');
-      const image = readPhoto(body.photo);
-      if (!image) throw invalid('Ajoutez une photo valide (JPEG, 512 Ko maximum après compression).');
+      const images = readPhotos(body.photo);
+      if (!images) throw invalid('Ajoutez de 1 à 5 photos JPEG valides (512 Ko au total après compression).');
       const { category, size } = classification(body);
       const title = required(body.title, 100);
-      const photo = await photos.put(image);
-      await db.query('INSERT INTO pieces (owner_id, world, maison, title, description, photo_url, category, size) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
-        [id, world, maison, title, text(body.description, 1000), photo, category, size]);
+      const [cover, ...extras] = await Promise.all(images.map(image => photos.put(image)));
+      await db.query('INSERT INTO pieces (owner_id, world, maison, title, description, photo_url, category, size, extra_photo_urls) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+        [id, world, maison, title, text(body.description, 1000), cover, category, size, extras]);
       return { notice: 'Pièce publiée.' };
     }
     if (view === 'studio' && body.action === 'look') {
@@ -350,10 +348,31 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail, phot
       `SELECT seller_id,seller_identity,buyer_identity,title,gross_cents,paid_at,invoice_sequence FROM resale_sales
       WHERE listing_id=$1 AND invoice_sequence IS NOT NULL AND (seller_id=$2 OR buyer_id=$2)`, [id, member])).rows[0];
   }
+  async function piece(id: string) {
+    if (!uuid.test(id)) return undefined;
+    return (await db.query<Piece & { owner_id: string }>('SELECT p.*, ' + ownerKind +
+      ' FROM pieces p LEFT JOIN seller_profiles s ON s.member_id=p.owner_id WHERE p.id=$1', [id])).rows[0];
+  }
+
+  async function addPiecePhotos(id: string, owner: string, value: unknown) {
+    if (!uuid.test(id)) throw new HttpError(404, 'Pièce introuvable.');
+    const images = readPhotos(value);
+    if (!images) throw invalid('Ajoutez des photos JPEG valides (512 Ko au total après compression).');
+    await transaction(db, async client => {
+      const { rows: [piece] } = await client.query<{ owner_id: string; extra_photo_urls: string[] }>(
+        'SELECT owner_id, extra_photo_urls FROM pieces WHERE id=$1 FOR UPDATE', [id]);
+      if (!piece) throw new HttpError(404, 'Pièce introuvable.');
+      if (piece.owner_id !== owner) throw new HttpError(403, 'Seule la propriétaire peut ajouter des photos.');
+      if (1 + piece.extra_photo_urls.length + images.length > maxPhotos) throw invalid('Une pièce peut avoir 5 photos au maximum.');
+      const urls = await Promise.all(images.map(image => photos.put(image)));
+      await client.query('UPDATE pieces SET extra_photo_urls=extra_photo_urls || $2::text[] WHERE id=$1', [id, urls]);
+    });
+  }
+
   async function sharedLook(id: string) {
     if (!uuid.test(id)) return undefined;
     return (await db.query<Look>('SELECT l.*, s.kind AS seller_kind FROM looks l LEFT JOIN seller_profiles s ON s.member_id=l.owner_id WHERE l.id=$1 AND l.shared', [id])).rows[0];
   }
 
-  return { ensureMember, render, act, invite, reconcile, fakeCheckout, invoice, sharedLook };
+  return { ensureMember, render, act, invite, reconcile, fakeCheckout, invoice, piece, addPiecePhotos, sharedLook };
 }
