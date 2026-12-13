@@ -143,15 +143,18 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail, phot
         classificationLabel(piece) + editor('list', (piece.category ? '' : classificationFields()) +
           field('Prix en euros', 'price', 'number', 'required step="0.01" min="1" max="100000"') + button('Mettre en vente'), { piece: piece.id }) +
         '</article>');
-      return (id === config.maisonId ? link(base + '/dac7', 'Suivi DAC7 · ' + brandName, true) : '') + section('Paiements des vendeuses', onboard) +
+      const selling = config.salesEnabled ? section('Paiements des vendeuses', onboard) +
         section('Mettre une pièce femme en vente', listingsForms.length ? '<div class="grid">' + listingsForms.join('') + '</div>'
-          : '<p>Publiez d’abord une pièce femme dans Les Univers.</p>') +
+          : '<p>Publiez d’abord une pièce femme dans Les Univers.</p>') :
+        section('Bientôt disponible', '<p>La revente ouvrira prochainement. En attendant, vous pouvez publier vos pièces dans Les Univers.</p>');
+      return (id === config.maisonId ? link(base + '/dac7', 'Suivi DAC7 · ' + brandName, true) : '') + selling +
         section('Les annonces', cards(listings.rows, listing => '<article class="photo-card ' + esc(listing.world) + '">' +
           piecePreview({ ...listing, id: listing.piece_id }, base) +
           sellerBadge(listing.identity?.kind) + classificationLabel(listing) + sellerDisclosure(listing.identity) + '<p>' +
           new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(listing.price_cents / 100) + '</p>' +
           (listing.state === 'sold' ? '<p>Vendue</p>' + (listing.invoice_id ? link(base + '/invoice/' + listing.invoice_id, 'Voir la facture', true) : '') : listing.state === 'reserved' ? '<p>Paiement en cours</p>' :
-            listing.seller_id === id ? '<p>Votre annonce</p>' : editor('buy', button('Acheter'), { listing: listing.id })) + '</article>'));
+            listing.seller_id === id ? '<p>Votre annonce</p>' : config.salesEnabled ?
+              editor('buy', button('Acheter'), { listing: listing.id }) : '<p>Bientôt disponible</p>') + '</article>'));
     }
     return section('Inviter une amie', '<p>Faites-lui découvrir notre vestiaire féminin. Cinq invitations par jour. Chaque lien est personnel et valable sept jours.</p>' +
       editor('invite', field('Adresse e-mail de votre amie', 'email', 'email', 'required maxlength="254"') + button('Envoyer l’invitation')));
@@ -159,6 +162,9 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail, phot
 
   async function act(view: View, member: Member, body: Record<string, unknown>): Promise<Result> {
     const id = member.shopify_id;
+    if (view === 'resale' && !config.salesEnabled && ['onboard', 'list', 'buy'].some(action => action === body.action)) {
+      throw new HttpError(403, 'Bientôt disponible');
+    }
     if (view === 'worlds' && body.action === 'piece') {
       const world = required(body.world, 15);
       const maison = world === 'signature' && id === config.maisonId;

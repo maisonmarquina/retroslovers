@@ -255,6 +255,35 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
     expect((await post('32', 'cercle', { action: 'unfollow', member: '31' })).html).not.toContain('Bottines du Cercle');
   });
 
+  it('keeps the member space open while disabling resale forms and direct purchase actions', async () => {
+    const seller = '83', buyer = '84';
+    expect((await publish(seller, 'Veste vitrine')).status).toBe(200);
+    const { rows: [piece] } = await db.query('SELECT id FROM pieces WHERE owner_id=$1', [seller]);
+    await post(seller, 'resale', individual);
+    expect((await post(seller, 'resale', { action: 'list', piece: piece.id, price: '30' })).status).toBe(200);
+    const { rows: [listing] } = await db.query('SELECT id FROM listings WHERE piece_id=$1', [piece.id]);
+    config.salesEnabled = readConfig({ DEV_FAKE_EXTERNALS: '1', SALES_ENABLED: 'false' }).salesEnabled;
+    try {
+      const page = await request('/dev/' + buyer + '/resale');
+      expect(page.status).toBe(200);
+      expect(page.html).toContain('Bientôt disponible');
+      expect(page.html).toContain('Veste vitrine');
+      for (const action of ['buy', 'list', 'onboard']) {
+        expect(page.html).not.toContain('name="action" value="' + action + '"');
+        const blocked = await request('/proxy/resale?' + signed(buyer), {
+          ...individual, action, listing: listing.id, piece: piece.id, price: '30',
+          _csrf: formToken(config.clientSecret, buyer)
+        });
+        expect(blocked.status).toBe(403);
+      }
+      expect((await db.query('SELECT state FROM listings WHERE id=$1', [listing.id])).rows[0].state).toBe('available');
+      expect((await publish(buyer, 'Publication membre disponible')).status).toBe(200);
+      expect((await request('/dev/' + buyer + '/invitations')).html).toContain('Envoyer l’invitation');
+    } finally {
+      config.salesEnabled = true;
+    }
+  });
+
   it('onboards sellers and prevents double checkout; expired Stripe sessions release, paid sessions sell', async () => {
     await publish('41', 'Sac revente');
     const { rows: [piece] } = await db.query("SELECT id, photo_url FROM pieces WHERE owner_id='41'");
