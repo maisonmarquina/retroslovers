@@ -25,7 +25,8 @@ function classification(body: Record<string, unknown>) {
   return { category, size };
 }
 const section = (title: string, content: string) => '<section><h2>' + esc(title) + '</h2>' + content + '</section>';
-const cards = <T>(rows: T[], render: (row: T) => string) => rows.length ? '<div class="grid">' + rows.map(render).join('') + '</div>' : '<p>Rien à afficher pour le moment.</p>';
+const cards = <T>(rows: T[], render: (row: T, index: number) => string, gridClass = 'grid') =>
+  rows.length ? '<div class="' + gridClass + '">' + rows.map(render).join('') + '</div>' : '<p>Rien à afficher pour le moment.</p>';
 
 type Services = { shopify: Shopify; payment: Payment; mail: Mail; photos: Photos };
 type Member = { shopify_id: string; display_name: string; stripe_account: string | null };
@@ -78,14 +79,15 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail, phot
     if (view === 'worlds') {
       const contents = (await db.query<Piece>('SELECT p.*, ' + ownerKind +
         ' FROM pieces p LEFT JOIN seller_profiles s ON s.member_id=p.owner_id ORDER BY p.created_at DESC LIMIT 90')).rows;
+      let eagerLeft = 3;
       const collections = worlds.map(([world, title, description]) => '<section class="' + world + '"><h2>' + title + '</h2><p>' + description +
-        '</p>' + cards(contents.filter(piece => piece.world === world), pieceCard) + '</section>').join('');
+        '</p>' + cards(contents.filter(piece => piece.world === world), piece => pieceCard(piece, eagerLeft-- > 0)) + '</section>').join('');
       if (!member) return collections;
       const selector = '<label>Univers<select name="world">' + worlds.filter(([world]) => canPost(world, id === config.maisonId))
         .map(([world, label]) => '<option value="' + world + '">' + label + '</option>').join('') + '</select></label>';
       return collections + section('Publier une pièce femme', editor('piece', selector + classificationFields() + field('Titre', 'title', 'text', 'required maxlength="100"') +
         '<label>Ajouter une photo<input type="file" accept="image/*" data-photo-picker required></label>' +
-        '<input type="hidden" name="photo"><img class="photo-preview" alt="Aperçu de la photo" hidden>' +
+        '<input type="hidden" name="photo"><img class="photo-preview" width="176" height="220" decoding="async" alt="Aperçu de la photo" hidden>' +
         '<span data-photo-status role="status"></span><noscript>Activez JavaScript pour ajouter une photo.</noscript>' +
         '<label>Description<textarea name="description" maxlength="1000"></textarea></label><button disabled>Publier</button>'));
     }
@@ -101,9 +103,9 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail, phot
         '<fieldset><legend>Vos pièces et le vestiaire femme de la boutique · 12 maximum</legend>' + options.map(p =>
           '<label class="check"><input type="checkbox" name="items" value="' + esc(p.id) + '">' + esc(p.title) + '</label>').join('') +
         '</fieldset><label class="check"><input type="checkbox" name="shared">Créer un lien de partage public</label>' + button('Enregistrer le look'))) +
-        section('Vos looks', cards(saved.rows, look => '<article><h3>' + esc(look.title) + '</h3>' + lookItems(look.items, look.seller_kind) +
+        section('Vos looks', cards(saved.rows, look => '<article class="look-card"><h3>' + esc(look.title) + '</h3>' + lookItems(look.items, look.seller_kind, 'thumb') +
           (look.shared ? link(config.origin + '/looks/' + look.id, 'Ouvrir le lien de partage', true) : '') +
-          editor('share', button(look.shared ? 'Désactiver le partage' : 'Activer le partage'), { look: look.id, shared: look.shared ? '0' : '1' }) + '</article>'));
+          editor('share', button(look.shared ? 'Désactiver le partage' : 'Activer le partage'), { look: look.id, shared: look.shared ? '0' : '1' }) + '</article>', 'grid-looks'));
     }
     if (view === 'cercle') {
       const [friends, feed] = await Promise.all([
@@ -114,7 +116,7 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail, phot
           JOIN members m ON m.shopify_id=p.owner_id LEFT JOIN seller_profiles s ON s.member_id=p.owner_id
           WHERE f.follower_id=$1 ORDER BY p.created_at DESC LIMIT 40`, [id])
       ]);
-      return section('Fil de vos amies', cards(feed.rows, piece => '<div class="feed-photo"><p>' + esc(piece.display_name) + '</p>' + pieceCard(piece) + '</div>')) +
+      return section('Fil de vos amies', cards(feed.rows, (piece, i) => '<div class="feed-photo"><p>' + esc(piece.display_name) + '</p>' + pieceCard(piece, i < 3) + '</div>')) +
         section('Les membres', cards(friends.rows, friend => '<article><h3>' + esc(friend.display_name) + '</h3>' +
           editor(friend.following ? 'unfollow' : 'follow', button(friend.following ? 'Ne plus suivre' : 'Suivre'), { member: friend.shopify_id }) + '</article>'));
     }
@@ -141,15 +143,15 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail, phot
           '<label>Régime de TVA<select name="regime"><option value="taxable">TVA applicable</option><option value="exempt">Franchise en base (art. 293 B du CGI)</option></select></label>' +
           field('Taux de TVA (%) — 0 pour la franchise', 'rate', 'number', 'required min="0" max="20" step="0.01"') +
           button('Configurer Stripe · Pro'), { kind: 'company' }) + '</details>';
-      const listingsForms = pieces.rows.map(piece => '<article class="photo-card">' + photo(piece.photo_url, piece.title) + '<h3>' + esc(piece.title) + '</h3>' +
+      const listingsForms = pieces.rows.map((piece, i) => '<article class="photo-card ' + esc(piece.world) + '">' + photo(piece.photo_url, piece.title, { size: 'card', eager: i < 3 }) + '<h3>' + esc(piece.title) + '</h3>' +
         classificationLabel(piece) + editor('list', (piece.category ? '' : classificationFields()) +
           field('Prix en euros', 'price', 'number', 'required step="0.01" min="1" max="100000"') + button('Mettre en vente'), { piece: piece.id }) +
         '</article>');
       return (id === config.maisonId ? link(base + '/dac7', 'Suivi DAC7 · ' + brandName, true) : '') + section('Paiements des vendeuses', onboard) +
         section('Mettre une pièce femme en vente', listingsForms.length ? '<div class="grid">' + listingsForms.join('') + '</div>'
           : '<p>Publiez d’abord une pièce femme dans Les Univers.</p>') +
-        section('Les annonces', cards(listings.rows, listing => '<article class="photo-card ' + esc(listing.world) + '">' +
-          photo(listing.photo_url, listing.title) + '<h3>' + esc(listing.title) + '</h3>' +
+        section('Les annonces', cards(listings.rows, (listing, i) => '<article class="photo-card ' + esc(listing.world) + '">' +
+          photo(listing.photo_url, listing.title, { size: 'card', eager: !listingsForms.length && i < 3 }) + '<h3>' + esc(listing.title) + '</h3>' +
           sellerBadge(listing.identity?.kind) + classificationLabel(listing) + sellerDisclosure(listing.identity) + '<p>' +
           new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(listing.price_cents / 100) + '</p>' +
           (listing.state === 'sold' ? '<p>Vendue</p>' + (listing.invoice_id ? link(base + '/invoice/' + listing.invoice_id, 'Voir la facture', true) : '') : listing.state === 'reserved' ? '<p>Paiement en cours</p>' :

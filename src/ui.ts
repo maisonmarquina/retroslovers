@@ -42,9 +42,30 @@ export const form = (action: string, content: string, csrf?: string, values: Rec
   (csrf ? '<input type="hidden" name="_csrf" value="' + esc(csrf) + '">' : '') +
   Object.entries(values).map(([k, v]) => '<input type="hidden" name="' + k + '" value="' + esc(v) + '">').join('') + content + '</form>';
 
-export function photo(url: string | null, title: string) {
+export type PhotoSize = 'card' | 'thumb';
+export const photoSizes: Record<PhotoSize, { width: number; height: number; widths: readonly number[]; sizes: string }> = {
+  card: { width: 640, height: 800, widths: [320, 640, 960], sizes: '(max-width: 600px) 92vw, (max-width: 960px) 45vw, 310px' },
+  thumb: { width: 320, height: 400, widths: [160, 320, 480], sizes: '(max-width: 600px) 42vw, 150px' }
+};
+export function shopifyImageUrl(value: string, width: number) {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || url.username || url.password) return null;
+    if (url.hostname !== 'cdn.shopify.com' && !(url.hostname.endsWith('.myshopify.com') && url.pathname.startsWith('/cdn/shop/'))) return null;
+    url.searchParams.set('width', String(width));
+    url.searchParams.set('height', String(Math.round(width * 5 / 4)));
+    url.searchParams.set('crop', 'center');
+    return url.href;
+  } catch { /* Invalid URL. */ }
+  return null;
+}
+export function photo(url: string | null, title: string, options: { size?: PhotoSize; eager?: boolean; placeholder?: boolean } = {}) {
   const safe = url && (demoPhotoPath.test(url) ? url : httpsUrl(url));
-  return safe ? '<img loading="lazy" src="' + esc(safe) + '" alt="' + esc(title) + '">' : '';
+  if (!safe) return options.placeholder ? '<div class="photo-empty" aria-hidden="true"></div>' : '';
+  const spec = photoSizes[options.size ?? 'card'];
+  const src = shopifyImageUrl(safe, spec.width) ?? safe;
+  const srcset = src !== safe ? ' srcset="' + esc(spec.widths.map(w => shopifyImageUrl(safe, w) + ' ' + w + 'w').join(', ')) + '" sizes="' + spec.sizes + '"' : '';
+  return '<img loading="' + (options.eager ? 'eager" fetchpriority="high' : 'lazy') + '" decoding="async" width="' + spec.width + '" height="' + spec.height + '"' + srcset + ' src="' + esc(src) + '" alt="' + esc(title) + '">';
 }
 export function layout(origin: string, title: string, content: string, nav?: string, current?: View, notice?: string, script?: string) {
   return '<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
@@ -65,15 +86,15 @@ export function sellerBadge(kind?: SellerKind) {
 export function classificationLabel({ category, size }: Classification) {
   return category && size ? '<p>' + esc(categories[category] + ' · ' + size) + '</p>' : '';
 }
-export function pieceCard(piece: Piece) {
-  return '<article class="photo-card ' + esc(piece.world) + '">' + photo(piece.photo_url, piece.title) + '<h3>' + esc(piece.title) + '</h3>' +
+export function pieceCard(piece: Piece, eager = false) {
+  return '<article class="photo-card ' + esc(piece.world) + '">' + photo(piece.photo_url, piece.title, { size: 'card', eager }) + '<h3>' + esc(piece.title) + '</h3>' +
     sellerBadge(piece.seller_kind) + classificationLabel(piece) + '<p>' + esc(piece.description) + '</p></article>';
 }
-export function lookItems(items: LookItem[], ownerKind?: SellerKind) {
-  return '<ul class="items">' + items.map(item => {
+export function lookItems(items: LookItem[], ownerKind?: SellerKind, size: PhotoSize = 'card') {
+  return '<ul class="items' + (size === 'thumb' ? ' items-thumb' : '') + '">' + items.map((item, i) => {
     const url = item.url && httpsUrl(item.url);
     const world = worlds.some(([key]) => key === item.world) ? ' class="' + item.world + '"' : '';
-    return '<li' + world + '>' + photo(item.image, item.title) + (url ? link(url, item.title, true) : esc(item.title)) +
+    return '<li' + world + '>' + photo(item.image, item.title, { size, eager: size === 'card' && i < 3, placeholder: true }) + (url ? link(url, item.title, true) : esc(item.title)) +
       ' ' + sellerBadge(url || item.world === 'signature' ? 'company' : ownerKind) + '</li>';
   }).join('') + '</ul>';
 }

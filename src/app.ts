@@ -26,7 +26,10 @@ export function createApp(db: Pool, config: Config, services = createServices(co
     next();
   });
   app.get('/health', async (_req, res) => { await db.query('SELECT 1 FROM atelier_migrations LIMIT 1'); res.send('ok'); });
-  app.get('/atelier.css', (_req, res) => res.sendFile(fileURLToPath(new URL('../public/atelier.css', import.meta.url))));
+  app.get('/atelier.css', (_req, res) => {
+    res.set('Cache-Control', 'public, max-age=300');
+    res.sendFile(fileURLToPath(new URL('../public/atelier.css', import.meta.url)));
+  });
   app.post('/webhooks/stripe', express.raw({ type: 'application/json', limit: '256kb' }), async (req, res) => {
     let event;
     try {
@@ -119,7 +122,10 @@ export function createApp(db: Pool, config: Config, services = createServices(co
     if (req.params.view.startsWith('dac7')) return privatePage(req, res, config.prefix, id, req.params.view);
     await surface(req, res, viewFor(req.params.view), config.prefix, id);
   };
-  const photoScript = (_req: Request, res: Response) => res.sendFile(fileURLToPath(new URL('../public/photo-upload.js', import.meta.url)));
+  const photoScript = (_req: Request, res: Response) => {
+    res.set('Cache-Control', 'private, max-age=300');
+    res.sendFile(fileURLToPath(new URL('../public/photo-upload.js', import.meta.url)));
+  };
   app.get('/proxy/photo-upload.js', (req, res) => {
     if (!proxyMember(req)) throw new HttpError(403, 'Connectez-vous pour continuer.');
     photoScript(req, res);
@@ -153,7 +159,7 @@ export function createApp(db: Pool, config: Config, services = createServices(co
     app.get('/dev/photos/:name', (req, res) => {
       const image = services.photos.demo?.(req.path);
       if (!image) throw new HttpError(404, 'Photo introuvable.');
-      res.type('jpeg').send(image);
+      res.set('Cache-Control', 'public, max-age=31536000, immutable').type('jpeg').send(image);
     });
     app.get('/', (_req, res) => res.send(layout(config.origin, 'Démonstration',
       link('/dev/1/worlds', 'Membre 1') + ' ' + link('/dev/2/worlds', 'Membre 2') + ' ' + link('/dev/3/worlds', brandName + ' · Administration'))));
