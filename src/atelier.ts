@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { brandName } from './brand.js';
 import { validClassification } from './catalog.js';
@@ -31,7 +32,7 @@ type Services = { shopify: Shopify; payment: Payment; mail: Mail; photos: Photos
 type Member = { shopify_id: string; display_name: string; stripe_account: string | null };
 type Look = { id: string; title: string; items: LookItem[]; shared: boolean; seller_kind?: SellerKind };
 type Invite = { inviter_id: string; email: string };
-type Result = { notice: string; extra?: string };
+type Result = { notice: string; extra?: string; pieceId?: string };
 const ownerKind = "CASE WHEN p.maison THEN 'company' ELSE s.kind END AS seller_kind";
 const addressFields = (label: string) => field(label, 'street', 'text', 'required maxlength="180"') +
   field('Code postal', 'postal', 'text', 'required inputmode="numeric" pattern="[0-9]{5}"') +
@@ -85,7 +86,8 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail, phot
         .map(([world, label]) => '<option value="' + world + '">' + label + '</option>').join('') + '</select></label>';
       return collections + section('Publier une pièce femme', editor('piece', selector + classificationFields() + field('Titre', 'title', 'text', 'required maxlength="100"') +
         photoFields() +
-        '<label>Description<textarea name="description" maxlength="1000"></textarea></label><button data-photo-save disabled>Publier</button>'));
+        '<label>Description<textarea name="description" maxlength="1000"></textarea></label><button data-photo-save disabled>Publier</button>',
+        { submission_id: randomUUID() }));
     }
     if (!member) return '';
     if (view === 'studio') {
@@ -166,17 +168,25 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail, phot
       throw new HttpError(403, 'Bientôt disponible');
     }
     if (view === 'worlds' && body.action === 'piece') {
-      const world = required(body.world, 15);
-      const maison = world === 'signature' && id === config.maisonId;
-      if (!canPost(world, maison)) throw new HttpError(403, 'Cet univers est réservé à ' + brandName + '.');
-      const images = readPhotos(body.photo);
-      if (!images) throw invalid('Ajoutez de 1 à 5 photos JPEG valides (512 Ko au total après compression).');
-      const { category, size } = classification(body);
-      const title = required(body.title, 100);
-      const [cover, ...extras] = await Promise.all(images.map(image => photos.put(image)));
-      await db.query('INSERT INTO pieces (owner_id, world, maison, title, description, photo_url, category, size, extra_photo_urls) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
-        [id, world, maison, title, text(body.description, 1000), cover, category, size, extras]);
-      return { notice: 'Pièce publiée.' };
+      const submissionId = getId(body.submission_id).toLowerCase();
+      const pieceId = await transaction(db, async client => {
+        await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', ['piece:' + id + ':' + submissionId]);
+        const { rows: [existing] } = await client.query<{ id: string }>('SELECT id FROM pieces WHERE owner_id=$1 AND submission_id=$2', [id, submissionId]);
+        if (existing) return existing.id;
+        const world = required(body.world, 15);
+        const maison = world === 'signature' && id === config.maisonId;
+        if (!canPost(world, maison)) throw new HttpError(403, 'Cet univers est réservé à ' + brandName + '.');
+        const images = readPhotos(body.photo);
+        if (!images) throw invalid('Ajoutez de 1 à 5 photos JPEG valides (512 Ko au total après compression).');
+        const { category, size } = classification(body);
+        const title = required(body.title, 100);
+        const [cover, ...extras] = await Promise.all(images.map(image => photos.put(image)));
+        const { rows: [created] } = await client.query<{ id: string }>(
+          'INSERT INTO pieces (owner_id, world, maison, title, description, photo_url, category, size, extra_photo_urls, submission_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id',
+          [id, world, maison, title, text(body.description, 1000), cover, category, size, extras, submissionId]);
+        return created.id;
+      });
+      return { notice: 'Pièce publiée.', pieceId };
     }
     if (view === 'studio' && body.action === 'look') {
       const inputs: unknown[] = Array.isArray(body.items) ? body.items : [body.items];

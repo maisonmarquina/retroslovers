@@ -46,10 +46,10 @@ export function photo(url: string | null, title: string, loading = 'lazy') {
   const safe = url && (demoPhotoPath.test(url) ? url : httpsUrl(url));
   return safe ? '<img loading="' + loading + '" src="' + esc(safe) + '" alt="' + esc(title) + '">' : '';
 }
-export function layout(origin: string, title: string, content: string, nav?: string, current?: View, notice?: string, script?: string) {
+export function layout(origin: string, title: string, content: string, nav?: string, current?: View, notice?: string, scripts: string[] = []) {
   return '<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
     '<meta name="referrer" content="no-referrer"><title>' + esc(title) + ' · ' + esc(brandName) + '</title><link rel="stylesheet" href="' +
-    esc(origin) + '/atelier.css">' + (script ? '<script src="' + esc(script) + '" defer></script>' : '') +
+    esc(origin) + '/atelier.css">' + scripts.map(script => '<script src="' + esc(script) + '" defer></script>').join('') +
     '</head><body><main><header><p class="eyebrow">' + esc(brandName) + ' / Espace membres</p><h1>' + esc(title) +
     '</h1></header>' + (nav ? '<nav aria-label="Sections d’' + esc(brandName) + '">' + views.map(view =>
       '<a href="' + esc(nav + '/' + view) + '"' + (view === current ? ' aria-current="page"' : '') + '>' + labels[view] + '</a>').join('') + '</nav>' : '') +
