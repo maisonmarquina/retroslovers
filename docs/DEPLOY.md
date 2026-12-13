@@ -15,6 +15,12 @@ Le service web [Render](https://dashboard.render.com/) utilise l’offre **Free*
 
 Ne partager les secrets qu’avec les gestionnaires Render/Coffre de l’équipe, pas dans GitHub ou dans les logs.
 
+### Photos des pièces
+
+Dans [Supabase Storage](https://supabase.com/dashboard/projects), créer un bucket public nommé `atelier-photos`, limité au type MIME `image/jpeg` et à 512 Kio par fichier. Ne pas ajouter de règle d’écriture publique : seul le serveur téléverse les images. Sur Render, renseigner `SUPABASE_URL` (URL HTTPS du projet, sans chemin) et `SUPABASE_SERVICE_ROLE_KEY` (clé serveur `service_role`).
+
+Le navigateur prépare un JPEG de 1 600 px au plus avant l’envoi. Le formulaire existant transmet la photo encodée en base64url (corps inférieur à 700 Kio), sans requête multipart via le proxy Shopify. Les photos sont publiques comme les pièces des Univers ; les anciennes URL restent affichées. En mode démo, les nouvelles photos sont stockées en mémoire jusqu’au redémarrage du serveur.
+
 ## Shopify : publication et installation
 
 1. Utiliser **Node.js ≥ 22 pour Shopify CLI v5** (Node 20 échoue sur `enableCompileCache` ; le serveur Render reste sur sa version Node configurée). Pour l’application partagée « Devin », publier avec `shopify app deploy --config remote` : `shopify.app.remote.toml` conserve les autorisations utilisées par la synchronisation Drive → Shopify. Ne pas publier `shopify.app.toml` sur cette application : ses autorisations sont plus restreintes. La configuration est non intégrée ; aucune redirection OAuth navigateur n’est utilisée pour client credentials. Le proxy est `/apps/atelier` → `{PUBLIC_URL}/proxy`. Ne pas renommer le préfixe ou le sous-chemin dans Shopify.

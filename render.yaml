@@ -15,6 +15,10 @@ services:
         sync: false
       - key: DATABASE_URL
         sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
       - key: SHOPIFY_SHOP
         value: 7v4n16-xg.myshopify.com
       - key: SHOPIFY_CLIENT_ID

@@ -3,10 +3,11 @@ import { brandName } from './brand.js';
 import { validClassification } from './catalog.js';
 import type { Config } from './config.js';
 import { transaction } from './db.js';
+import { readPhoto, type Photos } from './photos.js';
 import { canPost, inviteToken, memberId, platformFee, tokenHash, uuid } from './security.js';
 import type { Mail, Payment, Shopify } from './services.js';
 import { addressLabel, legalText, validSiret, type Buyer, type SaleEvent, type SellerKind, type SellerProfile } from './sellers.js';
-import { button, classificationFields, classificationLabel, esc, field, form, httpsUrl, link, lookItems, pieceCard, sellerBadge, worlds, type Classification, type LookItem, type Piece, type View } from './ui.js';
+import { button, classificationFields, classificationLabel, esc, field, form, link, lookItems, photo, pieceCard, sellerBadge, worlds, type Classification, type LookItem, type Piece, type View } from './ui.js';
 
 export class HttpError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -26,7 +27,7 @@ function classification(body: Record<string, unknown>) {
 const section = (title: string, content: string) => '<section><h2>' + esc(title) + '</h2>' + content + '</section>';
 const cards = <T>(rows: T[], render: (row: T) => string) => rows.length ? '<div class="grid">' + rows.map(render).join('') + '</div>' : '<p>Rien à afficher pour le moment.</p>';
 
-type Services = { shopify: Shopify; payment: Payment; mail: Mail };
+type Services = { shopify: Shopify; payment: Payment; mail: Mail; photos: Photos };
 type Member = { shopify_id: string; display_name: string; stripe_account: string | null };
 type Look = { id: string; title: string; items: LookItem[]; shared: boolean; seller_kind?: SellerKind };
 type Invite = { inviter_id: string; email: string };
@@ -65,7 +66,7 @@ function sellerDisclosure(seller?: SellerProfile) {
     ' · ' + esc(addressLabel(seller.address)) + '.</p>' : '');
 }
 
-export function atelier(db: Pool, config: Config, { shopify, payment, mail }: Services) {
+export function atelier(db: Pool, config: Config, { shopify, payment, mail, photos }: Services) {
   async function ensureMember(id: string): Promise<Member> {
     await db.query('INSERT INTO members (shopify_id, display_name) VALUES ($1, $2) ON CONFLICT DO NOTHING', [id, 'Membre ' + id]);
     return (await db.query<Member>('SELECT * FROM members WHERE shopify_id=$1', [id])).rows[0];
@@ -83,8 +84,10 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail }: Se
       const selector = '<label>Univers<select name="world">' + worlds.filter(([world]) => canPost(world, id === config.maisonId))
         .map(([world, label]) => '<option value="' + world + '">' + label + '</option>').join('') + '</select></label>';
       return collections + section('Publier une pièce femme', editor('piece', selector + classificationFields() + field('Titre', 'title', 'text', 'required maxlength="100"') +
-        field('Lien HTTPS de la photo', 'photo', 'url', 'required maxlength="2048"') +
-        '<label>Description<textarea name="description" maxlength="1000"></textarea></label>' + button('Publier')));
+        '<label>Ajouter une photo<input type="file" accept="image/*" data-photo-picker required></label>' +
+        '<input type="hidden" name="photo"><img class="photo-preview" alt="Aperçu de la photo" hidden>' +
+        '<span data-photo-status role="status"></span><noscript>Activez JavaScript pour ajouter une photo.</noscript>' +
+        '<label>Description<textarea name="description" maxlength="1000"></textarea></label><button disabled>Publier</button>'));
     }
     if (!member) return '';
     if (view === 'studio') {
@@ -111,7 +114,7 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail }: Se
           JOIN members m ON m.shopify_id=p.owner_id LEFT JOIN seller_profiles s ON s.member_id=p.owner_id
           WHERE f.follower_id=$1 ORDER BY p.created_at DESC LIMIT 40`, [id])
       ]);
-      return section('Fil de vos amies', cards(feed.rows, piece => '<div><p>' + esc(piece.display_name) + '</p>' + pieceCard(piece) + '</div>')) +
+      return section('Fil de vos amies', cards(feed.rows, piece => '<div class="feed-photo"><p>' + esc(piece.display_name) + '</p>' + pieceCard(piece) + '</div>')) +
         section('Les membres', cards(friends.rows, friend => '<article><h3>' + esc(friend.display_name) + '</h3>' +
           editor(friend.following ? 'unfollow' : 'follow', button(friend.following ? 'Ne plus suivre' : 'Suivre'), { member: friend.shopify_id }) + '</article>'));
     }
@@ -119,8 +122,8 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail }: Se
       const [pieces, listings, profile] = await Promise.all([
         db.query<Piece>(`SELECT p.* FROM pieces p WHERE p.owner_id=$1 AND NOT p.maison
           AND NOT EXISTS (SELECT 1 FROM listings l WHERE l.piece_id=p.id) ORDER BY p.created_at DESC LIMIT 100`, [id]),
-        db.query<Classification & { id: string; seller_id: string; price_cents: number; state: string; title: string; world: string; identity?: SellerProfile; invoice_id?: string }>(
-          `SELECT l.*, p.title, p.category, p.size, p.world, s.identity, r.listing_id AS invoice_id
+        db.query<Classification & { id: string; seller_id: string; price_cents: number; state: string; title: string; photo_url: string; world: string; identity?: SellerProfile; invoice_id?: string }>(
+          `SELECT l.*, p.title, p.photo_url, p.category, p.size, p.world, s.identity, r.listing_id AS invoice_id
           FROM listings l JOIN pieces p ON p.id=l.piece_id LEFT JOIN seller_profiles s ON s.member_id=l.seller_id
           LEFT JOIN resale_sales r ON r.listing_id=l.id AND r.invoice_sequence IS NOT NULL AND (r.buyer_id=$1 OR r.seller_id=$1)
           ORDER BY (l.state='available') DESC, p.created_at DESC LIMIT 75`, [id]),
@@ -138,14 +141,15 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail }: Se
           '<label>Régime de TVA<select name="regime"><option value="taxable">TVA applicable</option><option value="exempt">Franchise en base (art. 293 B du CGI)</option></select></label>' +
           field('Taux de TVA (%) — 0 pour la franchise', 'rate', 'number', 'required min="0" max="20" step="0.01"') +
           button('Configurer Stripe · Pro'), { kind: 'company' }) + '</details>';
-      const listingsForms = pieces.rows.map(piece => '<article><h3>' + esc(piece.title) + '</h3>' +
+      const listingsForms = pieces.rows.map(piece => '<article class="photo-card">' + photo(piece.photo_url, piece.title) + '<h3>' + esc(piece.title) + '</h3>' +
         classificationLabel(piece) + editor('list', (piece.category ? '' : classificationFields()) +
           field('Prix en euros', 'price', 'number', 'required step="0.01" min="1" max="100000"') + button('Mettre en vente'), { piece: piece.id }) +
         '</article>');
       return (id === config.maisonId ? link(base + '/dac7', 'Suivi DAC7 · ' + brandName, true) : '') + section('Paiements des vendeuses', onboard) +
         section('Mettre une pièce femme en vente', listingsForms.length ? '<div class="grid">' + listingsForms.join('') + '</div>'
           : '<p>Publiez d’abord une pièce femme dans Les Univers.</p>') +
-        section('Les annonces', cards(listings.rows, listing => '<article class="' + esc(listing.world) + '"><h3>' + esc(listing.title) + '</h3>' +
+        section('Les annonces', cards(listings.rows, listing => '<article class="photo-card ' + esc(listing.world) + '">' +
+          photo(listing.photo_url, listing.title) + '<h3>' + esc(listing.title) + '</h3>' +
           sellerBadge(listing.identity?.kind) + classificationLabel(listing) + sellerDisclosure(listing.identity) + '<p>' +
           new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(listing.price_cents / 100) + '</p>' +
           (listing.state === 'sold' ? '<p>Vendue</p>' + (listing.invoice_id ? link(base + '/invoice/' + listing.invoice_id, 'Voir la facture', true) : '') : listing.state === 'reserved' ? '<p>Paiement en cours</p>' :
@@ -161,11 +165,13 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail }: Se
       const world = required(body.world, 15);
       const maison = world === 'signature' && id === config.maisonId;
       if (!canPost(world, maison)) throw new HttpError(403, 'Cet univers est réservé à ' + brandName + '.');
-      const photo = httpsUrl(required(body.photo, 2048));
-      if (!photo) throw invalid('La photo doit utiliser une URL HTTPS.');
+      const image = readPhoto(body.photo);
+      if (!image) throw invalid('Ajoutez une photo valide (JPEG, 512 Ko maximum après compression).');
       const { category, size } = classification(body);
+      const title = required(body.title, 100);
+      const photo = await photos.put(image);
       await db.query('INSERT INTO pieces (owner_id, world, maison, title, description, photo_url, category, size) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
-        [id, world, maison, required(body.title, 100), text(body.description, 1000), photo, category, size]);
+        [id, world, maison, title, text(body.description, 1000), photo, category, size]);
       return { notice: 'Pièce publiée.' };
     }
     if (view === 'studio' && body.action === 'look') {

@@ -14,6 +14,8 @@ export interface Config {
   stripeWebhook: string;
   resendKey: string;
   resendFrom: string;
+  supabaseUrl: string;
+  supabaseKey: string;
   sellerCountry: string;
 }
 
@@ -26,6 +28,9 @@ export function readConfig(env = process.env): Config {
     return value;
   };
   const origin = new URL(required('PUBLIC_URL', 'http://localhost:3000'));
+  const supabase = new URL(required('SUPABASE_URL', 'https://supabase.invalid'));
+  if (supabase.protocol !== 'https:' || supabase.username || supabase.password || supabase.pathname !== '/' ||
+    supabase.search || supabase.hash) throw new Error('Invalid Supabase URL');
   const shop = env.SHOPIFY_SHOP || '7v4n16-xg.myshopify.com';
   const feeBps = Number(env.PLATFORM_FEE_BPS ?? '500');
   const sellerCountry = env.STRIPE_SELLER_COUNTRY || 'FR';
@@ -40,5 +45,7 @@ export function readConfig(env = process.env): Config {
     stripeKey: required('STRIPE_SECRET_KEY', 'sk_test_fake'),
     stripeWebhook: required('STRIPE_WEBHOOK_SECRET', 'whsec_fake'),
     resendKey: required('RESEND_API_KEY', 'fake'),
+    supabaseUrl: supabase.origin,
+    supabaseKey: required('SUPABASE_SERVICE_ROLE_KEY', 'fake'),
     resendFrom: required('RESEND_FROM', brandName + ' <atelier@example.test>') };
 }
