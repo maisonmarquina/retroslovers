@@ -149,7 +149,11 @@
   class="header-wrapper color-{{ section.settings.color_scheme }} gradient{% if section.settings.show_line_separator %} header-wrapper--border-bottom{% endif %}"
 >
   {%- liquid
-    assign logo_text = section.settings.logo_text | default: shop.name
+    assign logo_text = section.settings.logo_text | default: 'Atelier Alba De Rosa'
+    assign normalized_logo_text = logo_text | downcase
+    if normalized_logo_text == 'atelier marquina'
+      assign logo_text = 'Atelier Alba De Rosa'
+    endif
     assign social_links = false
     if settings.social_twitter_link != blank or settings.social_facebook_link != blank or settings.social_pinterest_link != blank or settings.social_instagram_link != blank or settings.social_youtube_link != blank or settings.social_vimeo_link != blank or settings.social_tiktok_link != blank or settings.social_tumblr_link != blank or settings.social_snapchat_link != blank
       assign social_links = true
@@ -463,7 +467,7 @@
   {
     "@context": "http://schema.org",
     "@type": "Organization",
-    "name": {{ shop.name | json }},
+    "name": {{ 'Atelier Alba De Rosa' | json }},
     {% if settings.logo %}
       "logo": {{ settings.logo | image_url: width: 500 | prepend: "https:" | json }},
     {% endif %}
@@ -488,7 +492,7 @@
     {
       "@context": "http://schema.org",
       "@type": "WebSite",
-      "name": {{ shop.name | json }},
+      "name": {{ 'Atelier Alba De Rosa' | json }},
       "potentialAction": {
         "@type": "SearchAction",
         "target": {{ potential_action_target | json }},

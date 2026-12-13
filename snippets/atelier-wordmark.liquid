@@ -1,8 +1,9 @@
-{%- if logo_text == 'ATELIER MARQUINA' -%}
+{%- assign normalized_logo_text = logo_text | downcase -%}
+{%- if normalized_logo_text == 'atelier alba de rosa' -%}
   <span class="visually-hidden">{{ logo_text | escape }}</span>
   <span class="atelier-wordmark" aria-hidden="true">
     <span class="atelier-wordmark__atelier">Atelier</span>
-    Marquina
+    Alba De Rosa
     <span class="atelier-wordmark__tagline">Elegance passed down</span>
   </span>
 {%- else -%}

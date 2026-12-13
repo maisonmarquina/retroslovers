@@ -15,11 +15,18 @@
       <link rel="preconnect" href="https://fonts.shopifycdn.com" crossorigin>
     {%- endunless -%}
 
+    {%- liquid
+      assign brand_name = 'Atelier Alba De Rosa'
+      assign storefront_title = page_title | default: brand_name
+      if storefront_title == shop.name
+        assign storefront_title = brand_name
+      endif
+    -%}
     <title>
-      {{ page_title }}
+      {{ storefront_title }}
       {%- if current_tags %} &ndash; tagged "{{ current_tags | join: ', ' }}"{% endif -%}
       {%- if current_page != 1 %} &ndash; Page {{ current_page }}{% endif -%}
-      {%- unless page_title contains shop.name %} &ndash; {{ shop.name }}{% endunless -%}
+      {%- unless storefront_title contains brand_name %} &ndash; {{ brand_name }}{% endunless -%}
     </title>
 
     {% if page_description %}

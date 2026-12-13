@@ -5,10 +5,14 @@
   {% render 'meta-tags' %}
 {%- enddoc -%}
 {%- liquid
-  assign og_title = page_title | default: shop.name
+  assign brand_name = 'Atelier Alba De Rosa'
+  assign og_title = page_title | default: brand_name
+  if og_title == shop.name
+    assign og_title = brand_name
+  endif
   assign og_url = canonical_url | default: request.origin
   assign og_type = 'website'
-  assign og_description = page_description | default: shop.description | default: shop.name
+  assign og_description = page_description | default: shop.description | default: brand_name
 
   if request.page_type == 'product'
     assign og_type = 'product'
@@ -19,7 +23,7 @@
   endif
 %}
 
-<meta property="og:site_name" content="{{ shop.name }}">
+<meta property="og:site_name" content="{{ brand_name }}">
 <meta property="og:url" content="{{ og_url }}">
 <meta property="og:title" content="{{ og_title | escape }}">
 <meta property="og:type" content="{{ og_type }}">
