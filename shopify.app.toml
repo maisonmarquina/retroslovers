@@ -1,7 +1,6 @@
-# Replace these placeholders with the Dev Dashboard app client ID and Render origin.
-client_id = "REPLACE_WITH_SHOPIFY_CLIENT_ID"
+client_id = "50a743b833073aa713a602c715ddbc46"
 name = "Atelier Alba De Rosa"
-application_url = "https://atelier-marquina.onrender.com/health"
+application_url = "https://atelier-alba-de-rosa.onrender.com/health"
 embedded = false
 
 [access_scopes]
@@ -11,6 +10,9 @@ scopes = "read_products,read_customers,write_customers,write_app_proxy"
 redirect_urls = [ ]
 
 [app_proxy]
-url = "https://atelier-marquina.onrender.com/proxy"
+url = "https://atelier-alba-de-rosa.onrender.com/proxy"
 subpath = "atelier"
 prefix = "apps"
+
+[webhooks]
+api_version = "2026-10"

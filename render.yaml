@@ -1,8 +1,8 @@
 services:
   - type: web
-    name: atelier-marquina
+    name: atelier-alba-de-rosa
     runtime: node
-    plan: starter
+    plan: free
     buildCommand: npm ci --include=dev && npm run build
     startCommand: npm run migrate && npm start
     healthCheckPath: /health
