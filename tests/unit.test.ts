@@ -3,7 +3,8 @@ import Stripe from 'stripe';
 import { describe, expect, it } from 'vitest';
 import { readConfig } from '../src/config.js';
 import { canPost, inviteToken, platformFee, tokenHash, verifyProxy } from '../src/security.js';
-import { paymentEvent } from '../src/services.js';
+import { accountParams, paymentEvent } from '../src/services.js';
+import { dac7Review, invoiceAmounts, invoiceNumber, validSiret } from '../src/sellers.js';
 
 describe('Shopify app proxy', () => {
   const secret = 'shared-test-secret';
@@ -55,14 +56,39 @@ it('checks the Stripe signature and only settles paid/expired Checkout events', 
   const stripe = new Stripe('sk_test_fake');
   const secret = 'whsec_test';
   function event(type: string, payment_status: string) {
-    const payload = JSON.stringify({ type, data: { object: { id: 'cs_test_1', payment_status } } });
+    const payload = JSON.stringify({ type, created: 1_800_000_000,
+      data: { object: { id: 'cs_test_1', payment_status, amount_total: 12000, currency: 'eur' } } });
     return { payload: Buffer.from(payload), signature: stripe.webhooks.generateTestHeaderString({ payload, secret }) };
   }
   const paid = event('checkout.session.completed', 'paid');
   expect(() => paymentEvent(stripe, secret, paid.payload, 'forged')).toThrow();
-  expect(paymentEvent(stripe, secret, paid.payload, paid.signature)).toEqual({ id: 'cs_test_1', state: 'sold' });
+  expect(paymentEvent(stripe, secret, paid.payload, paid.signature)).toMatchObject({
+    id: 'cs_test_1', state: 'sold', occurredAt: new Date(1_800_000_000_000), gross: 12000, currency: 'eur'
+  });
   const pending = event('checkout.session.completed', 'unpaid');
   expect(paymentEvent(stripe, secret, pending.payload, pending.signature)).toBeNull();
   const expired = event('checkout.session.expired', 'unpaid');
   expect(paymentEvent(stripe, secret, expired.payload, expired.signature)).toEqual({ id: 'cs_test_1', state: 'available' });
+});
+
+it('validates SIRET and builds the correct Connect Express business types', () => {
+  expect(validSiret('73282932000074')).toBe(true);
+  for (const invalid of ['73282932000075', '00000000000000', '732829320']) expect(validSiret(invalid)).toBe(false);
+  const address = { line1: '1 rue du Test', city: 'Paris', postal_code: '75001', country: 'FR' };
+  expect(accountParams('11', { kind: 'individual', name: 'Camille', address, birthDate: '1990-01-01' }, 'FR'))
+    .toMatchObject({ type: 'express', business_type: 'individual' });
+  expect(accountParams('12', { kind: 'company', name: 'Maison Test', address, siret: '73282932000074', vatId: 'FR44732829320',
+    vatRate: 2000, email: 'test@example.test' }, 'FR')).toMatchObject({ type: 'express', business_type: 'company', company: {
+    name: 'Maison Test', address, registration_number: '73282932000074', tax_id: '732829320', vat_id: 'FR44732829320'
+  } });
+});
+
+it('computes invoice totals from gross cents and flags annual DAC7 review thresholds', () => {
+  expect(invoiceAmounts(10001, 2000)).toEqual({ gross: 10001, net: 8334, vat: 1667 });
+  expect(invoiceAmounts(10001, 0)).toEqual({ gross: 10001, net: 10001, vat: 0 });
+  expect(invoiceNumber('12', '2')).toBe('12-000002');
+  expect(dac7Review('individual', 29, 199999)).toBe(false);
+  expect(dac7Review('individual', 30, 100)).toBe(true);
+  expect(dac7Review('individual', 1, 200000)).toBe(true);
+  expect(dac7Review('company', 0, 0)).toBe(true);
 });

@@ -4,9 +4,11 @@ import Stripe from 'stripe';
 import type { Pool } from 'pg';
 import { atelier, HttpError } from './atelier.js';
 import type { Config } from './config.js';
+import { annualCsv, annualSales, annualTable } from './reporting.js';
+import { addressLabel, euros, invoiceAmounts, invoiceNumber, legalText } from './sellers.js';
 import { createServices } from './services.js';
 import { formToken, memberId, safeEqual, verifyProxy } from './security.js';
-import { button, field, form, labels, layout, link, lookItems, views, type View } from './ui.js';
+import { button, esc, field, form, labels, layout, link, lookItems, sellerBadge, views, type View } from './ui.js';
 
 function viewFor(value: string): View {
   if (!views.includes(value as View)) throw new HttpError(404, 'Page introuvable.');
@@ -55,24 +57,63 @@ export function createApp(db: Pool, config: Config, services = createServices(co
         notice = error.message;
       }
     }
-    const content = (member || view === 'worlds') ? await service.render(view, member, csrf) :
+    const content = (member || view === 'worlds') ? await service.render(view, member, csrf, base) :
       '<p>Pour rejoindre l’Atelier, vous devez être connectée à votre compte Shopify.</p>' + link('/account/login', 'Se connecter', true);
     res.send(layout(config.origin, labels[view], extra + content, base, view, notice));
   }
 
-  const proxy = async (req: Request<{ view: string }>, res: Response) => {
+  function proxyMember(req: Request) {
     const query = new URL(req.originalUrl, config.origin).searchParams;
     if (!verifyProxy(query, config.clientSecret, config.shop, config.prefix)) throw new HttpError(401, 'Requête Shopify non autorisée.');
     const id = query.get('logged_in_customer_id') || '';
     if (id && !memberId.test(id)) throw new HttpError(400, 'Identifiant Shopify non valide.');
-    await surface(req, res, viewFor(req.params.view), config.prefix, id || undefined);
+    return id || undefined;
+  }
+  async function privatePage(req: Request, res: Response, base: string, member: string | undefined, document: string, id?: string) {
+    if (!member || !memberId.test(member)) throw new HttpError(403, 'Connectez-vous pour continuer.');
+    if (document === 'invoice' && id) {
+      const invoice = await service.invoice(id, member);
+      if (!invoice) throw new HttpError(404, 'Facture introuvable.');
+      const { seller_identity: seller, buyer_identity: buyer } = invoice;
+      const { net, vat, gross } = invoiceAmounts(invoice.gross_cents, seller.vatRate);
+      const number = invoiceNumber(invoice.seller_id, invoice.invoice_sequence);
+      res.send(layout(config.origin, 'Facture ' + number, '<section><dl><dt>Date de vente et de facturation</dt><dd>' +
+        esc(invoice.paid_at.toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' })) + '</dd><dt>Vendeuse</dt><dd>' +
+        esc(seller.name) + '<br>' + esc(addressLabel(seller.address)) + '<br>SIRET ' + esc(seller.siret) +
+        (seller.vatId ? '<br>TVA : ' + esc(seller.vatId) : '') + '</dd><dt>Acheteuse</dt><dd>' +
+        esc(buyer.name) + '<br>' + esc(addressLabel(buyer.address)) + '</dd><dt>Article (quantité : 1)</dt><dd>' +
+        esc(invoice.title) + '</dd><dt>Total HT</dt><dd>' + esc(euros(net)) + '</dd><dt>TVA (' +
+        esc((seller.vatRate / 100).toLocaleString('fr-FR')) + ' %)</dt><dd>' + esc(euros(vat)) +
+        '</dd><dt>Total TTC (payé)</dt><dd>' + esc(euros(gross)) + '</dd></dl>' +
+        (seller.vatRate ? '' : '<p>TVA non applicable, art. 293 B du CGI</p>') + '</section>' +
+        '<p class="action">Pour imprimer, utilisez le menu de votre navigateur.</p>'));
+      return;
+    }
+    if (document !== 'dac7' && document !== 'dac7.csv') throw new HttpError(404, 'Page introuvable.');
+    if (member !== config.maisonId) throw new HttpError(403, 'Espace réservé à la Maison.');
+    const year = req.query.year ?? new Intl.DateTimeFormat('fr-FR', { year: 'numeric', timeZone: 'Europe/Paris' }).format();
+    if (typeof year !== 'string' || !/^20[2-9][0-9]$/.test(year)) throw new HttpError(400, 'Année non valide.');
+    const rows = await annualSales(db, Number(year));
+    if (document === 'dac7.csv') {
+      res.type('text/csv').attachment('atelier-dac7-' + year + '.csv').send('\uFEFF' + annualCsv(rows));
+      return;
+    }
+    res.send(layout(config.origin, 'Suivi DAC7 · Maison', '<p>Suivi interne des ventes payées par année civile. Les seuils sont des alertes de revue, pas une déclaration fiscale.</p>' +
+      '<form method="get"><label>Année<input required type="number" name="year" value="' + year + '"></label>' + button('Afficher') + '</form>' +
+      link(base + '/dac7.csv?year=' + year, 'Exporter le CSV') + annualTable(rows)));
+  }
+  const proxy = async (req: Request<{ view: string }>, res: Response) => {
+    const id = proxyMember(req);
+    if (req.params.view.startsWith('dac7')) return privatePage(req, res, config.prefix, id, req.params.view);
+    await surface(req, res, viewFor(req.params.view), config.prefix, id);
   };
+  app.get('/proxy/invoice/:id', async (req, res) => privatePage(req, res, config.prefix, proxyMember(req), 'invoice', req.params.id));
   app.route('/proxy/:view').get(proxy).post(proxy);
 
   app.get('/looks/:id', async (req, res) => {
     const look = await service.sharedLook(req.params.id);
     if (!look) throw new HttpError(404, 'Ce look n’est pas partagé.');
-    res.send(layout(config.origin, look.title, lookItems(look.items)));
+    res.send(layout(config.origin, look.title, lookItems(look.items, look.seller_kind)));
   });
   app.get('/invite/:token', async (req, res) => {
     await service.invite(req.params.token);
@@ -93,21 +134,34 @@ export function createApp(db: Pool, config: Config, services = createServices(co
   if (config.fake) {
     app.get('/', (_req, res) => res.send(layout(config.origin, 'Atelier de démonstration',
       link('/dev/1/worlds', 'Membre 1') + ' ' + link('/dev/2/worlds', 'Membre 2') + ' ' + link('/dev/3/worlds', 'Maison'))));
-    app.get('/dev/checkout/:session', (req, res) => res.send(layout(config.origin, 'Paiement simulé',
-      form('pay', button('Simuler le paiement')))));
+    app.get('/dev/checkout/:session', async (req, res) => {
+      const sale = await service.fakeCheckout(req.params.session);
+      if (!sale) throw new HttpError(404, 'Paiement introuvable.');
+      res.send(layout(config.origin, 'Paiement simulé',
+        sellerBadge(sale.seller_identity.kind) + '<p>' + esc(legalText(sale.seller_identity)) + '</p>' +
+        form('pay', button('Simuler le paiement'))));
+    });
     app.post('/dev/checkout/:session', async (req, res) => {
       const id = req.params.session;
       if (!/^cs_fake_[a-f0-9-]{36}$/.test(id) || req.body?.action !== 'pay') throw new HttpError(400, 'Paiement de test non valide.');
-      const body = JSON.stringify({ type: 'checkout.session.completed', data: { object: { id, payment_status: 'paid' } } });
+      const sale = await service.fakeCheckout(id);
+      if (!sale) throw new HttpError(404, 'Paiement introuvable.');
+      const body = JSON.stringify({ type: 'checkout.session.completed', created: Math.floor(Date.now() / 1000),
+        data: { object: { id, payment_status: 'paid', currency: 'eur', amount_total: sale.gross_cents,
+          metadata: { atelier_listing: sale.listing_id },
+          customer_details: { name: 'Camille Démonstration', address: { line1: '1 rue du Test', postal_code: '75001', city: 'Paris', country: 'FR' } }
+        } } });
       const signature = new Stripe(config.stripeKey).webhooks.generateTestHeaderString({ payload: body, secret: config.stripeWebhook });
       const event = services.payment.event(Buffer.from(body), signature);
       if (event) await service.reconcile(event);
-      res.send(layout(config.origin, 'Paiement confirmé', link('/dev/2/resale', 'Voir les annonces')));
+      res.send(layout(config.origin, 'Paiement confirmé', link('/dev/' + sale.buyer_id + '/resale', 'Voir les annonces')));
     });
     const demo = async (req: Request<{ member: string; view: string }>, res: Response) => {
       if (!memberId.test(req.params.member)) throw new HttpError(404, 'Membre introuvable.');
+      if (req.params.view.startsWith('dac7')) return privatePage(req, res, '/dev/' + req.params.member, req.params.member, req.params.view);
       await surface(req, res, viewFor(req.params.view), '/dev/' + req.params.member, req.params.member);
     };
+    app.get('/dev/:member/invoice/:id', async (req, res) => privatePage(req, res, '/dev/' + req.params.member, req.params.member, 'invoice', req.params.id));
     app.route('/dev/:member/:view').get(demo).post(demo);
   }
   app.use((_req, _res, next) => next(new HttpError(404, 'Page introuvable.')));

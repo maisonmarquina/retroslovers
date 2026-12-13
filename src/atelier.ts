@@ -4,7 +4,8 @@ import type { Config } from './config.js';
 import { transaction } from './db.js';
 import { canPost, inviteToken, memberId, platformFee, tokenHash, uuid } from './security.js';
 import type { Mail, Payment, Shopify } from './services.js';
-import { button, classificationFields, classificationLabel, esc, field, form, httpsUrl, link, lookItems, pieceCard, worlds, type Classification, type LookItem, type Piece, type View } from './ui.js';
+import { addressLabel, legalText, validSiret, type Buyer, type SaleEvent, type SellerKind, type SellerProfile } from './sellers.js';
+import { button, classificationFields, classificationLabel, esc, field, form, httpsUrl, link, lookItems, pieceCard, sellerBadge, worlds, type Classification, type LookItem, type Piece, type View } from './ui.js';
 
 export class HttpError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -26,9 +27,42 @@ const cards = <T>(rows: T[], render: (row: T) => string) => rows.length ? '<div 
 
 type Services = { shopify: Shopify; payment: Payment; mail: Mail };
 type Member = { shopify_id: string; display_name: string; stripe_account: string | null };
-type Look = { id: string; title: string; items: LookItem[]; shared: boolean };
+type Look = { id: string; title: string; items: LookItem[]; shared: boolean; seller_kind?: SellerKind };
 type Invite = { inviter_id: string; email: string };
 type Result = { notice: string; extra?: string };
+const ownerKind = "CASE WHEN p.maison THEN 'company' ELSE s.kind END AS seller_kind";
+const addressFields = (label: string) => field(label, 'street', 'text', 'required maxlength="180"') +
+  field('Code postal', 'postal', 'text', 'required inputmode="numeric" pattern="[0-9]{5}"') +
+  field('Ville', 'city', 'text', 'required maxlength="100"');
+function sellerProfile(body: Record<string, unknown>): SellerProfile {
+  const postal_code = required(body.postal, 5);
+  if (!/^\d{5}$/.test(postal_code)) throw invalid('Indiquez un code postal français.');
+  const name = required(body.name, 150);
+  const address = { line1: required(body.street, 180), postal_code, city: required(body.city, 100), country: 'FR' };
+  if (body.kind === 'individual') {
+    const birthDate = required(body.birth, 10);
+    const date = new Date(birthDate);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(birthDate) || !Number.isFinite(+date) || date.toISOString().slice(0, 10) !== birthDate || date >= new Date()) throw invalid('Indiquez une date de naissance valide.');
+    return { kind: 'individual', name, address, birthDate };
+  }
+  if (body.kind !== 'company') throw invalid();
+  const siret = required(body.siret, 14);
+  const vatId = typeof body.vat === 'string' ? body.vat.trim().toUpperCase() : '';
+  const rate = required(body.rate, 5).replace(',', '.');
+  const vatRate = Math.round(Number(rate) * 100);
+  const email = required(body.email, 254);
+  if (!validSiret(siret)) throw invalid('Indiquez un SIRET valide à 14 chiffres.');
+  if ((vatId && !/^FR[A-HJ-NP-Z0-9]{2}\d{9}$/.test(vatId)) || !/^\d{1,2}(\.\d{1,2})?$/.test(rate) || vatRate > 2000 ||
+    !['taxable', 'exempt'].includes(String(body.regime)) || (body.regime === 'exempt' ? vatRate !== 0 : !vatRate || !vatId) ||
+    !emailPattern.test(email)) throw invalid('Vérifiez le régime, le taux et le numéro de TVA ainsi que l’adresse e-mail professionnelle.');
+  return { kind: 'company', name, address, siret, vatId, vatRate, email };
+}
+
+function sellerDisclosure(seller?: SellerProfile) {
+  return '<p>' + esc(legalText(seller)) + '</p>' + (seller?.kind === 'company' ?
+    '<p>Pour exercer votre droit de rétractation ou une garantie, contactez la vendeuse : ' + esc(seller.email) +
+    ' · ' + esc(addressLabel(seller.address)) + '.</p>' : '');
+}
 
 export function atelier(db: Pool, config: Config, { shopify, payment, mail }: Services) {
   async function ensureMember(id: string): Promise<Member> {
@@ -36,11 +70,12 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail }: Se
     return (await db.query<Member>('SELECT * FROM members WHERE shopify_id=$1', [id])).rows[0];
   }
 
-  async function render(view: View, member?: Member, csrf?: string) {
+  async function render(view: View, member?: Member, csrf?: string, base = '') {
     const id = member?.shopify_id;
     const editor = (action: string, body: string, values?: Record<string, string>) => form(action, body, csrf, values);
     if (view === 'worlds') {
-      const contents = (await db.query<Piece>('SELECT * FROM pieces ORDER BY created_at DESC LIMIT 90')).rows;
+      const contents = (await db.query<Piece>('SELECT p.*, ' + ownerKind +
+        ' FROM pieces p LEFT JOIN seller_profiles s ON s.member_id=p.owner_id ORDER BY p.created_at DESC LIMIT 90')).rows;
       const collections = worlds.map(([world, title, description]) => '<section class="' + world + '"><h2>' + title + '</h2><p>' + description +
         '</p>' + cards(contents.filter(piece => piece.world === world), pieceCard) + '</section>').join('');
       if (!member) return collections;
@@ -55,14 +90,14 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail }: Se
       const [pieces, products, saved] = await Promise.all([
         db.query<Piece>('SELECT * FROM pieces WHERE owner_id=$1 ORDER BY created_at DESC LIMIT 100', [id]),
         shopify.products(),
-        db.query<Look>('SELECT * FROM looks WHERE owner_id=$1 ORDER BY id DESC LIMIT 60', [id])
+        db.query<Look>('SELECT l.*, s.kind AS seller_kind FROM looks l LEFT JOIN seller_profiles s ON s.member_id=l.owner_id WHERE l.owner_id=$1 ORDER BY l.id DESC LIMIT 60', [id])
       ]);
       const options = [...pieces.rows.map(p => ({ id: 'piece:' + p.id, title: p.title })), ...products.map(p => ({ id: 'product:' + p.id, title: p.title }))];
       return section('Composer un look', editor('look', field('Nom du look', 'title', 'text', 'required maxlength="100"') +
         '<fieldset><legend>Vos pièces et le vestiaire femme de la boutique · 12 maximum</legend>' + options.map(p =>
           '<label class="check"><input type="checkbox" name="items" value="' + esc(p.id) + '">' + esc(p.title) + '</label>').join('') +
         '</fieldset><label class="check"><input type="checkbox" name="shared">Créer un lien de partage public</label>' + button('Enregistrer le look'))) +
-        section('Vos looks', cards(saved.rows, look => '<article><h3>' + esc(look.title) + '</h3>' + lookItems(look.items) +
+        section('Vos looks', cards(saved.rows, look => '<article><h3>' + esc(look.title) + '</h3>' + lookItems(look.items, look.seller_kind) +
           (look.shared ? link(config.origin + '/looks/' + look.id, 'Ouvrir le lien de partage', true) : '') +
           editor('share', button(look.shared ? 'Désactiver le partage' : 'Activer le partage'), { look: look.id, shared: look.shared ? '0' : '1' }) + '</article>'));
     }
@@ -71,30 +106,48 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail }: Se
         db.query<Member & { following: boolean }>(`SELECT m.*, f.follower_id IS NOT NULL AS following FROM members m
           LEFT JOIN follows f ON f.followed_id=m.shopify_id AND f.follower_id=$1 WHERE m.shopify_id<>$1
           ORDER BY following DESC, display_name LIMIT 100`, [id]),
-        db.query<Piece & { display_name: string }>(`SELECT p.*, m.display_name FROM pieces p JOIN follows f ON f.followed_id=p.owner_id
-          JOIN members m ON m.shopify_id=p.owner_id WHERE f.follower_id=$1 ORDER BY p.created_at DESC LIMIT 40`, [id])
+        db.query<Piece & { display_name: string }>(`SELECT p.*, m.display_name, ${ownerKind} FROM pieces p JOIN follows f ON f.followed_id=p.owner_id
+          JOIN members m ON m.shopify_id=p.owner_id LEFT JOIN seller_profiles s ON s.member_id=p.owner_id
+          WHERE f.follower_id=$1 ORDER BY p.created_at DESC LIMIT 40`, [id])
       ]);
       return section('Fil de vos amies', cards(feed.rows, piece => '<div><p>' + esc(piece.display_name) + '</p>' + pieceCard(piece) + '</div>')) +
         section('Les membres', cards(friends.rows, friend => '<article><h3>' + esc(friend.display_name) + '</h3>' +
           editor(friend.following ? 'unfollow' : 'follow', button(friend.following ? 'Ne plus suivre' : 'Suivre'), { member: friend.shopify_id }) + '</article>'));
     }
     if (view === 'resale') {
-      const [pieces, listings] = await Promise.all([
+      const [pieces, listings, profile] = await Promise.all([
         db.query<Piece>(`SELECT p.* FROM pieces p WHERE p.owner_id=$1 AND NOT p.maison
           AND NOT EXISTS (SELECT 1 FROM listings l WHERE l.piece_id=p.id) ORDER BY p.created_at DESC LIMIT 100`, [id]),
-        db.query<Classification & { id: string; seller_id: string; price_cents: number; state: string; title: string }>(
-          'SELECT l.*, p.title, p.category, p.size FROM listings l JOIN pieces p ON p.id=l.piece_id ORDER BY (l.state=\'available\') DESC, p.created_at DESC LIMIT 75')
+        db.query<Classification & { id: string; seller_id: string; price_cents: number; state: string; title: string; world: string; identity?: SellerProfile; invoice_id?: string }>(
+          `SELECT l.*, p.title, p.category, p.size, p.world, s.identity, r.listing_id AS invoice_id
+          FROM listings l JOIN pieces p ON p.id=l.piece_id LEFT JOIN seller_profiles s ON s.member_id=l.seller_id
+          LEFT JOIN resale_sales r ON r.listing_id=l.id AND r.invoice_sequence IS NOT NULL AND (r.buyer_id=$1 OR r.seller_id=$1)
+          ORDER BY (l.state='available') DESC, p.created_at DESC LIMIT 75`, [id]),
+        db.query<{ kind: SellerKind }>('SELECT kind FROM seller_profiles WHERE member_id=$1', [id])
       ]);
+      const sellerType = profile.rows[0]?.kind;
+      const onboard = sellerType && member.stripe_account ?
+        sellerBadge(sellerType) + editor('onboard', button('Reprendre la configuration Stripe')) :
+        '<p>Choisissez votre statut. Les informations d’identité servent à la facturation et/ou au suivi fiscal.</p>' +
+        '<details><summary>Particulière</summary>' + editor('onboard', field('Nom et prénom', 'name') + addressFields('Adresse en France') +
+          field('Date de naissance', 'birth', 'date') + button('Configurer Stripe · Particulière'), { kind: 'individual' }) + '</details>' +
+        '<details><summary>Pro</summary>' + editor('onboard', field('Raison sociale', 'name') + addressFields('Adresse du siège en France') +
+          field('E-mail professionnel', 'email', 'email') + field('SIRET', 'siret', 'text', 'required inputmode="numeric" pattern="[0-9]{14}"') +
+          field('N° de TVA intracommunautaire (si applicable)', 'vat', 'text', 'maxlength="13"') +
+          '<label>Régime de TVA<select name="regime"><option value="taxable">TVA applicable</option><option value="exempt">Franchise en base (art. 293 B du CGI)</option></select></label>' +
+          field('Taux de TVA (%) — 0 pour la franchise', 'rate', 'number', 'required min="0" max="20" step="0.01"') +
+          button('Configurer Stripe · Pro'), { kind: 'company' }) + '</details>';
       const listingsForms = pieces.rows.map(piece => '<article><h3>' + esc(piece.title) + '</h3>' +
         classificationLabel(piece) + editor('list', (piece.category ? '' : classificationFields()) +
           field('Prix en euros', 'price', 'number', 'required step="0.01" min="1" max="100000"') + button('Mettre en vente'), { piece: piece.id }) +
         '</article>');
-      return section('Paiements des vendeuses', editor('onboard', button(member.stripe_account ? 'Reprendre la configuration Stripe' : 'Configurer Stripe Connect'))) +
+      return (id === config.maisonId ? link(base + '/dac7', 'Suivi DAC7 · Maison', true) : '') + section('Paiements des vendeuses', onboard) +
         section('Mettre une pièce femme en vente', listingsForms.length ? '<div class="grid">' + listingsForms.join('') + '</div>'
           : '<p>Publiez d’abord une pièce femme dans Les Univers.</p>') +
-        section('Les annonces', cards(listings.rows, listing => '<article><h3>' + esc(listing.title) + '</h3>' + classificationLabel(listing) + '<p>' +
+        section('Les annonces', cards(listings.rows, listing => '<article class="' + esc(listing.world) + '"><h3>' + esc(listing.title) + '</h3>' +
+          sellerBadge(listing.identity?.kind) + classificationLabel(listing) + sellerDisclosure(listing.identity) + '<p>' +
           new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(listing.price_cents / 100) + '</p>' +
-          (listing.state === 'sold' ? '<p>Vendue</p>' : listing.state === 'reserved' ? '<p>Paiement en cours</p>' :
+          (listing.state === 'sold' ? '<p>Vendue</p>' + (listing.invoice_id ? link(base + '/invoice/' + listing.invoice_id, 'Voir la facture', true) : '') : listing.state === 'reserved' ? '<p>Paiement en cours</p>' :
             listing.seller_id === id ? '<p>Votre annonce</p>' : editor('buy', button('Acheter'), { listing: listing.id })) + '</article>'));
     }
     return section('Inviter une amie', '<p>Faites-lui découvrir notre vestiaire féminin. Cinq invitations par jour. Chaque lien est personnel et valable sept jours.</p>' +
@@ -121,7 +174,7 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail }: Se
       const own = (await db.query<Piece>('SELECT * FROM pieces WHERE owner_id=$1 AND id::text=ANY($2)', [
         id, (selected as string[]).filter(key => key.startsWith('piece:')).map(key => key.slice(6))
       ])).rows;
-      const options = new Map<string, LookItem>(own.map(piece => ['piece:' + piece.id, { title: piece.title, image: piece.photo_url }]));
+      const options = new Map<string, LookItem>(own.map(piece => ['piece:' + piece.id, { title: piece.title, image: piece.photo_url, world: piece.world }]));
       if ((selected as string[]).some(key => key.startsWith('product:'))) {
         for (const product of await shopify.products()) options.set('product:' + product.id, { title: product.title, image: product.image, url: product.url });
       }
@@ -152,8 +205,12 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail }: Se
     if (view === 'resale' && body.action === 'onboard') {
       const account = await transaction(db, async client => {
         const { stripe_account } = (await client.query<Member>('SELECT * FROM members WHERE shopify_id=$1 FOR UPDATE', [id])).rows[0];
-        if (stripe_account) return stripe_account;
-        const account = await payment.account(id);
+        const profile = (await client.query<{ identity: SellerProfile }>('SELECT identity FROM seller_profiles WHERE member_id=$1', [id])).rows[0];
+        if (stripe_account && profile) return stripe_account;
+        const identity = sellerProfile(body);
+        if (config.sellerCountry !== 'FR') throw unavailable('La configuration est réservée aux vendeuses établies en France.');
+        const account = await payment.account(id, identity);
+        await client.query('INSERT INTO seller_profiles (member_id,kind,identity) VALUES ($1,$2,$3)', [id, identity.kind, JSON.stringify(identity)]);
         await client.query('UPDATE members SET stripe_account=$1 WHERE shopify_id=$2', [account, id]);
         return account;
       });
@@ -164,7 +221,8 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail }: Se
       const priceText = required(body.price, 10).replace(',', '.');
       const price = Math.round(Number(priceText) * 100);
       if (!/^\d{1,6}(\.\d{1,2})?$/.test(priceText) || price < 100 || price > 10_000_000) throw invalid('Indiquez un prix entre 1 € et 100 000 €.');
-      if (!member.stripe_account || !await payment.ready(member.stripe_account)) throw unavailable('Terminez la configuration Stripe avant de publier une annonce.');
+      const profile = await db.query('SELECT 1 FROM seller_profiles WHERE member_id=$1', [id]);
+      if (!profile.rowCount || !member.stripe_account || !await payment.ready(member.stripe_account)) throw unavailable('Terminez la configuration Stripe avant de publier une annonce.');
       const pieceId = getId(body.piece);
       await transaction(db, async client => {
         const { rows: [piece] } = await client.query<Classification>(
@@ -182,13 +240,18 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail }: Se
     }
     if (view === 'resale' && body.action === 'buy') {
       const url = await transaction(db, async client => {
-        const listing = (await client.query<{ id: string; title: string; price_cents: number; stripe_account: string; state: string; seller_id: string }>(
-          `SELECT l.*, p.title, m.stripe_account FROM listings l JOIN pieces p ON p.id=l.piece_id JOIN members m ON m.shopify_id=l.seller_id
+        const listing = (await client.query<{ id: string; title: string; price_cents: number; stripe_account: string; state: string; seller_id: string; identity?: SellerProfile }>(
+          `SELECT l.*, p.title, m.stripe_account, s.identity FROM listings l JOIN pieces p ON p.id=l.piece_id JOIN members m ON m.shopify_id=l.seller_id
+          LEFT JOIN seller_profiles s ON s.member_id=l.seller_id
           WHERE l.id=$1 FOR UPDATE OF l`, [getId(body.listing)])).rows[0];
         if (!listing || listing.state !== 'available' || listing.seller_id === id) throw unavailable('Cette annonce n’est plus disponible.');
-        if (!await payment.ready(listing.stripe_account)) throw unavailable('Cette vendeuse ne peut pas encore recevoir de paiements.');
+        if (!listing.identity || !await payment.ready(listing.stripe_account)) throw unavailable('Cette vendeuse ne peut pas encore recevoir de paiements.');
+        const fee = platformFee(listing.price_cents, config.feeBps);
         const session = await payment.checkout({ listing: listing.id, price: listing.price_cents, title: listing.title,
-          account: listing.stripe_account, fee: platformFee(listing.price_cents, config.feeBps) });
+          account: listing.stripe_account, fee, seller: listing.identity });
+        await client.query(`INSERT INTO resale_sales (session_id,listing_id,seller_id,buyer_id,seller_kind,seller_identity,title,gross_cents,fee_cents)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [session.id, listing.id, listing.seller_id, id, listing.identity.kind,
+          JSON.stringify(listing.identity), listing.title, listing.price_cents, fee]);
         await client.query("UPDATE listings SET state='reserved', session_id=$1 WHERE id=$2", [session.id, listing.id]);
         return session.url;
       });
@@ -238,14 +301,52 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail }: Se
     });
   }
 
-  async function reconcile(event: { id: string; state: 'sold' | 'available' }) {
-    await db.query("UPDATE listings SET state=$1, session_id=CASE WHEN $1='available' THEN NULL ELSE session_id END WHERE session_id=$2 AND state='reserved'",
-      [event.state, event.id]);
+  async function reconcile(event: SaleEvent) {
+    await transaction(db, async client => {
+      const listing = (await client.query<{ id: string }>("SELECT id FROM listings WHERE session_id=$1 AND state='reserved' FOR UPDATE", [event.id])).rows[0];
+      if (!listing) {
+        if (event.listing && !(await client.query('SELECT 1 FROM resale_sales WHERE session_id=$1', [event.id])).rowCount) {
+          throw new Error('Checkout reservation not recorded');
+        }
+        return;
+      }
+      if (event.state === 'available') {
+        await client.query("UPDATE listings SET state='available',session_id=NULL WHERE id=$1", [listing.id]);
+        return;
+      }
+      const sale = (await client.query<{ seller_id: string; seller_kind: SellerKind; gross_cents: number }>(
+        'SELECT seller_id,seller_kind,gross_cents FROM resale_sales WHERE session_id=$1', [event.id])).rows[0];
+      if (sale) {
+        if (event.gross !== sale.gross_cents || event.currency !== 'eur' || !event.occurredAt || !Number.isFinite(+event.occurredAt)) {
+          throw new Error('Checkout event does not match the reservation');
+        }
+        let sequence: string | null = null;
+        if (sale.seller_kind === 'company' && event.buyer) {
+          const next = await client.query<{ invoice_sequence: string }>(
+            'UPDATE seller_profiles SET invoice_sequence=invoice_sequence+1 WHERE member_id=$1 RETURNING invoice_sequence', [sale.seller_id]);
+          sequence = next.rows[0].invoice_sequence;
+        }
+        await client.query('UPDATE resale_sales SET paid_at=$2,buyer_identity=$3,invoice_sequence=$4 WHERE session_id=$1',
+          [event.id, event.occurredAt, event.buyer ? JSON.stringify(event.buyer) : null, sequence]);
+      }
+      await client.query("UPDATE listings SET state='sold' WHERE id=$1", [listing.id]);
+    });
+  }
+  async function fakeCheckout(id: string) {
+    return (await db.query<{ listing_id: string; buyer_id: string; gross_cents: number; seller_identity: SellerProfile }>(
+      'SELECT listing_id,buyer_id,gross_cents,seller_identity FROM resale_sales WHERE session_id=$1', [id])).rows[0];
+  }
+  async function invoice(id: string, member: string) {
+    if (!uuid.test(id)) return undefined;
+    return (await db.query<{ seller_id: string; seller_identity: Extract<SellerProfile, { kind: 'company' }>;
+      buyer_identity: Buyer; title: string; gross_cents: number; paid_at: Date; invoice_sequence: string }>(
+      `SELECT seller_id,seller_identity,buyer_identity,title,gross_cents,paid_at,invoice_sequence FROM resale_sales
+      WHERE listing_id=$1 AND invoice_sequence IS NOT NULL AND (seller_id=$2 OR buyer_id=$2)`, [id, member])).rows[0];
   }
   async function sharedLook(id: string) {
     if (!uuid.test(id)) return undefined;
-    return (await db.query<Look>('SELECT * FROM looks WHERE id=$1 AND shared', [id])).rows[0];
+    return (await db.query<Look>('SELECT l.*, s.kind AS seller_kind FROM looks l LEFT JOIN seller_profiles s ON s.member_id=l.owner_id WHERE l.id=$1 AND l.shared', [id])).rows[0];
   }
 
-  return { ensureMember, render, act, invite, reconcile, sharedLook };
+  return { ensureMember, render, act, invite, reconcile, fakeCheckout, invoice, sharedLook };
 }

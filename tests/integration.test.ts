@@ -49,6 +49,10 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
   const image = 'https://example.test/vintage.jpg';
   const publish = (member: string, title: string, world = 'vintage') =>
     post(member, 'worlds', { action: 'piece', title, photo: image, world, category: 'outerwear', size: 'FR 38' });
+  const address = { street: '1 rue de Test', city: 'Paris', postal: '75001' };
+  const individual = { action: 'onboard', kind: 'individual', name: 'Camille Test', birth: '1990-01-01', ...address };
+  const company = { action: 'onboard', kind: 'company', name: 'Maison Test', email: 'atelier@example.test',
+    siret: '73282932000074', vat: 'FR44732829320', regime: 'taxable', rate: '20', ...address };
   const signed = (id: string) => {
     const q = { logged_in_customer_id: id, path_prefix: config.prefix, shop: config.shop, timestamp: String(Math.floor(Date.now() / 1000)) };
     return new URLSearchParams({ ...q, signature: createHmac('sha256', config.clientSecret)
@@ -83,7 +87,7 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
     const { rows: [legacy] } = await db.query(
       "INSERT INTO pieces (owner_id,world,title,description,photo_url) VALUES ('12','selection','Ancien sac','','x') RETURNING id");
     expect((await request('/dev/12/resale')).html).toContain('Catégorie femme');
-    await post('12', 'resale', { action: 'onboard' });
+    await post('12', 'resale', individual);
     const list = { action: 'list', piece: legacy.id, price: '25', category: 'bags' };
     expect((await post('12', 'resale', { ...list, size: 'M' })).status).toBe(400);
     expect((await post('12', 'resale', { ...list, size: 'Taille unique' })).html).toContain('Sacs femme · Taille unique');
@@ -121,11 +125,11 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
     const { rows: [piece] } = await db.query("SELECT id FROM pieces WHERE owner_id='41'");
     const list = () => post('41', 'resale', { action: 'list', piece: piece.id, price: '25.50' });
     expect((await list()).status).toBe(409);
-    expect((await request('/dev/41/resale')).html).toContain('Configurer Stripe Connect');
-    const onboarding = await post('41', 'resale', { action: 'onboard' });
+    expect((await request('/dev/41/resale')).html).toContain('Configurer Stripe · Particulière');
+    const onboarding = await post('41', 'resale', individual);
     expect(onboarding.html).toContain('Continuer sur Stripe');
     expect(onboarding.html).toContain('Reprendre la configuration Stripe');
-    expect(onboarding.html).not.toContain('Configurer Stripe Connect');
+    expect(onboarding.html).not.toContain('Configurer Stripe · Particulière');
     expect((await list()).html).toContain('Annonce publiée.');
     const { rows: [listing] } = await db.query('SELECT * FROM listings WHERE piece_id=$1', [piece.id]);
     expect(listing.price_cents).toBe(2550);
@@ -143,6 +147,43 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
     expect((await request(checkout, { action: 'pay' })).html).toContain('Paiement confirmé');
     expect((await request('/dev/41/resale')).html).toContain('Vendue');
     expect((await buy('43')).status).toBe(409);
+  });
+
+  it('shows Pro disclosures and creates sequential private invoices and one DAC7 entry per payment', async () => {
+    expect((await post('61', 'resale', { ...company, siret: '73282932000075' })).status).toBe(400);
+    expect((await post('61', 'resale', company)).html).toContain('Reprendre la configuration Stripe');
+    expect((await publish('61', 'Veste professionnelle')).html).toContain('class="seller-badge">Pro');
+    const pieces = (await db.query("SELECT id FROM pieces WHERE owner_id='61'")).rows;
+    const look = await post('61', 'studio', { action: 'look', title: 'Look Pro', items: 'piece:' + pieces[0].id, shared: 'on' });
+    expect((await request(look.html.match(/\/looks\/[a-f0-9-]{36}/)![0])).html).toContain('class="seller-badge">Pro');
+    expect((await post('62', 'cercle', { action: 'follow', member: '61' })).html).toContain('class="seller-badge">Pro');
+    await publish('61', 'Deuxième veste professionnelle');
+    const { rows } = await db.query("SELECT id FROM pieces WHERE owner_id='61' ORDER BY created_at");
+    for (const [i, piece] of rows.entries()) {
+      const listed = await post('61', 'resale', { action: 'list', piece: piece.id, price: '120' });
+      expect(listed.html).toContain('Garantie légale de conformité de 2 ans');
+      const { id } = (await db.query('SELECT id FROM listings WHERE piece_id=$1', [piece.id])).rows[0];
+      const buy = await post('62', 'resale', { action: 'buy', listing: id });
+      const checkout = buy.html.match(/\/dev\/checkout\/cs_fake_[a-f0-9-]{36}/)![0];
+      expect((await request(checkout)).html).toContain('Droit de rétractation de 14 jours');
+      expect((await request(checkout, { action: 'pay' })).status).toBe(200);
+      expect((await request(checkout, { action: 'pay' })).status).toBe(200);
+      for (const member of ['61', '62']) {
+        const invoice = await request('/dev/' + member + '/invoice/' + id);
+        expect(invoice.html).toContain('Facture 61-00000' + (i + 1));
+        expect(invoice.html).toContain('TVA (20 %)');
+        expect(invoice.html).toContain('Camille Démonstration');
+      }
+      expect((await request('/dev/63/invoice/' + id)).status).toBe(404);
+    }
+    const year = new Intl.DateTimeFormat('fr-FR', { year: 'numeric', timeZone: 'Europe/Paris' }).format();
+    expect((await request('/dev/62/dac7.csv?year=' + year)).status).toBe(403);
+    expect((await request('/proxy/dac7?' + signed('62'))).status).toBe(403);
+    const table = await request('/proxy/dac7?' + signed('3'));
+    expect(table.html).toContain('Maison Test');
+    const csv = await request('/dev/3/dac7.csv?year=' + year);
+    expect(csv.html).toMatch(/"61";"Pro";"Maison Test".*;"2";"240,00\s€";"12,00\s€";"228,00\s€";"Oui"/);
+    expect((await request('/dev/3/dac7.csv?year=' + (Number(year) - 1))).html).toMatch(/"61";"Pro";"Maison Test".*;"0";"0,00\s€"/);
   });
 
   it('sends personal invitations, enforces rate/expiry/single-use and creates a Shopify customer and follow', async () => {
