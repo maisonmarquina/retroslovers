@@ -17,6 +17,7 @@ export interface Config {
   supabaseUrl: string;
   supabaseKey: string;
   sellerCountry: string;
+  salesEnabled: boolean;
 }
 
 export function readConfig(env = process.env): Config {
@@ -41,7 +42,7 @@ export function readConfig(env = process.env): Config {
     clientId: required('SHOPIFY_CLIENT_ID', 'local'),
     clientSecret: required('SHOPIFY_CLIENT_SECRET', 'atelier-local-only'),
     maisonId: env.MAISON_CUSTOMER_ID || (fake ? '3' : ''), legacyAccounts: env.SHOPIFY_LEGACY_ACCOUNTS === '1',
-    feeBps, sellerCountry,
+    feeBps, sellerCountry, salesEnabled: env.SALES_ENABLED !== 'false',
     stripeKey: required('STRIPE_SECRET_KEY', 'sk_test_fake'),
     stripeWebhook: required('STRIPE_WEBHOOK_SECRET', 'whsec_fake'),
     resendKey: required('RESEND_API_KEY', 'fake'),
