@@ -1,10 +1,32 @@
 import { createHmac } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import Stripe from 'stripe';
 import { describe, expect, it } from 'vitest';
 import { readConfig } from '../src/config.js';
 import { canPost, inviteToken, platformFee, tokenHash, verifyProxy } from '../src/security.js';
 import { accountParams, paymentEvent } from '../src/services.js';
 import { dac7Review, invoiceAmounts, invoiceNumber, validSiret } from '../src/sellers.js';
+
+it.each([
+  { width: 2400, height: 1800, crop: [480, 0, 1440, 1800], output: [1280, 1600] },
+  { width: 800, height: 1600, crop: [0, 300, 800, 1000], output: [800, 1000] }
+])('center crops a $width × $height upload to a 4:5 JPEG', async ({ width, height, crop, output }) => {
+  const draws: number[][] = [];
+  const canvas = {
+    width: 0, height: 0,
+    getContext: () => ({ fillRect() {}, drawImage: (_image: unknown, ...coords: number[]) => draws.push(coords) }),
+    toBlob: (callback: (jpeg: Blob) => void, type: string) => callback(new Blob(['jpeg'], { type }))
+  };
+  const script = readFileSync(new URL('../public/photo-upload.js', import.meta.url), 'utf8');
+  const jpeg = await runInNewContext(script + '\nresizedJpeg(new Blob());', {
+    Blob, URL,
+    Image: class { naturalWidth = width; naturalHeight = height; async decode() {} },
+    document: { querySelectorAll: () => [], createElement: () => canvas }
+  });
+  expect(draws).toEqual([[...crop, 0, 0, ...output]]);
+  expect([canvas.width, canvas.height, jpeg.type]).toEqual([...output, 'image/jpeg']);
+});
 
 describe('Shopify app proxy', () => {
   const secret = 'shared-test-secret';

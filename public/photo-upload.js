@@ -8,14 +8,17 @@ async function resizedJpeg(file) {
     await image.decode();
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d', { alpha: false });
-    const longest = Math.max(image.naturalWidth, image.naturalHeight);
+    const cropHeight = Math.min(image.naturalHeight, image.naturalWidth * 5 / 4);
+    const cropWidth = cropHeight * 4 / 5;
+    const x = (image.naturalWidth - cropWidth) / 2;
+    const y = (image.naturalHeight - cropHeight) / 2;
     for (const [edge, quality] of [[1600, .85], [1600, .7], [1200, .75], [900, .7], [600, .65]]) {
-      const scale = Math.min(1, edge / longest);
-      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      const units = Math.max(1, Math.floor(Math.min(edge, cropHeight) / 5));
+      canvas.width = units * 4;
+      canvas.height = units * 5;
       ctx.fillStyle = '#fff';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      ctx.drawImage(image, x, y, cropWidth, cropHeight, 0, 0, canvas.width, canvas.height);
       const jpeg = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', quality));
       if (jpeg?.type === 'image/jpeg' && jpeg.size <= photoLimit) return jpeg;
     }

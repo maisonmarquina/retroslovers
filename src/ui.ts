@@ -66,7 +66,7 @@ export function classificationLabel({ category, size }: Classification) {
   return category && size ? '<p>' + esc(categories[category] + ' · ' + size) + '</p>' : '';
 }
 export function pieceCard(piece: Piece) {
-  return '<article class="' + esc(piece.world) + '">' + photo(piece.photo_url, piece.title) + '<h3>' + esc(piece.title) + '</h3>' +
+  return '<article class="photo-card ' + esc(piece.world) + '">' + photo(piece.photo_url, piece.title) + '<h3>' + esc(piece.title) + '</h3>' +
     sellerBadge(piece.seller_kind) + classificationLabel(piece) + '<p>' + esc(piece.description) + '</p></article>';
 }
 export function lookItems(items: LookItem[], ownerKind?: SellerKind) {

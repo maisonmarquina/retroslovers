@@ -7,7 +7,7 @@ import { readPhoto, type Photos } from './photos.js';
 import { canPost, inviteToken, memberId, platformFee, tokenHash, uuid } from './security.js';
 import type { Mail, Payment, Shopify } from './services.js';
 import { addressLabel, legalText, validSiret, type Buyer, type SaleEvent, type SellerKind, type SellerProfile } from './sellers.js';
-import { button, classificationFields, classificationLabel, esc, field, form, link, lookItems, pieceCard, sellerBadge, worlds, type Classification, type LookItem, type Piece, type View } from './ui.js';
+import { button, classificationFields, classificationLabel, esc, field, form, link, lookItems, photo, pieceCard, sellerBadge, worlds, type Classification, type LookItem, type Piece, type View } from './ui.js';
 
 export class HttpError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -114,7 +114,7 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail, phot
           JOIN members m ON m.shopify_id=p.owner_id LEFT JOIN seller_profiles s ON s.member_id=p.owner_id
           WHERE f.follower_id=$1 ORDER BY p.created_at DESC LIMIT 40`, [id])
       ]);
-      return section('Fil de vos amies', cards(feed.rows, piece => '<div><p>' + esc(piece.display_name) + '</p>' + pieceCard(piece) + '</div>')) +
+      return section('Fil de vos amies', cards(feed.rows, piece => '<div class="feed-photo"><p>' + esc(piece.display_name) + '</p>' + pieceCard(piece) + '</div>')) +
         section('Les membres', cards(friends.rows, friend => '<article><h3>' + esc(friend.display_name) + '</h3>' +
           editor(friend.following ? 'unfollow' : 'follow', button(friend.following ? 'Ne plus suivre' : 'Suivre'), { member: friend.shopify_id }) + '</article>'));
     }
@@ -122,8 +122,8 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail, phot
       const [pieces, listings, profile] = await Promise.all([
         db.query<Piece>(`SELECT p.* FROM pieces p WHERE p.owner_id=$1 AND NOT p.maison
           AND NOT EXISTS (SELECT 1 FROM listings l WHERE l.piece_id=p.id) ORDER BY p.created_at DESC LIMIT 100`, [id]),
-        db.query<Classification & { id: string; seller_id: string; price_cents: number; state: string; title: string; world: string; identity?: SellerProfile; invoice_id?: string }>(
-          `SELECT l.*, p.title, p.category, p.size, p.world, s.identity, r.listing_id AS invoice_id
+        db.query<Classification & { id: string; seller_id: string; price_cents: number; state: string; title: string; photo_url: string; world: string; identity?: SellerProfile; invoice_id?: string }>(
+          `SELECT l.*, p.title, p.photo_url, p.category, p.size, p.world, s.identity, r.listing_id AS invoice_id
           FROM listings l JOIN pieces p ON p.id=l.piece_id LEFT JOIN seller_profiles s ON s.member_id=l.seller_id
           LEFT JOIN resale_sales r ON r.listing_id=l.id AND r.invoice_sequence IS NOT NULL AND (r.buyer_id=$1 OR r.seller_id=$1)
           ORDER BY (l.state='available') DESC, p.created_at DESC LIMIT 75`, [id]),
@@ -141,14 +141,15 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail, phot
           '<label>Régime de TVA<select name="regime"><option value="taxable">TVA applicable</option><option value="exempt">Franchise en base (art. 293 B du CGI)</option></select></label>' +
           field('Taux de TVA (%) — 0 pour la franchise', 'rate', 'number', 'required min="0" max="20" step="0.01"') +
           button('Configurer Stripe · Pro'), { kind: 'company' }) + '</details>';
-      const listingsForms = pieces.rows.map(piece => '<article><h3>' + esc(piece.title) + '</h3>' +
+      const listingsForms = pieces.rows.map(piece => '<article class="photo-card">' + photo(piece.photo_url, piece.title) + '<h3>' + esc(piece.title) + '</h3>' +
         classificationLabel(piece) + editor('list', (piece.category ? '' : classificationFields()) +
           field('Prix en euros', 'price', 'number', 'required step="0.01" min="1" max="100000"') + button('Mettre en vente'), { piece: piece.id }) +
         '</article>');
       return (id === config.maisonId ? link(base + '/dac7', 'Suivi DAC7 · ' + brandName, true) : '') + section('Paiements des vendeuses', onboard) +
         section('Mettre une pièce femme en vente', listingsForms.length ? '<div class="grid">' + listingsForms.join('') + '</div>'
           : '<p>Publiez d’abord une pièce femme dans Les Univers.</p>') +
-        section('Les annonces', cards(listings.rows, listing => '<article class="' + esc(listing.world) + '"><h3>' + esc(listing.title) + '</h3>' +
+        section('Les annonces', cards(listings.rows, listing => '<article class="photo-card ' + esc(listing.world) + '">' +
+          photo(listing.photo_url, listing.title) + '<h3>' + esc(listing.title) + '</h3>' +
           sellerBadge(listing.identity?.kind) + classificationLabel(listing) + sellerDisclosure(listing.identity) + '<p>' +
           new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(listing.price_cents / 100) + '</p>' +
           (listing.state === 'sold' ? '<p>Vendue</p>' + (listing.invoice_id ? link(base + '/invoice/' + listing.invoice_id, 'Voir la facture', true) : '') : listing.state === 'reserved' ? '<p>Paiement en cours</p>' :

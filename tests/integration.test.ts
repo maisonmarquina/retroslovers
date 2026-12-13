@@ -151,7 +151,7 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
 
   it('onboards sellers and prevents double checkout; expired Stripe sessions release, paid sessions sell', async () => {
     await publish('41', 'Sac revente');
-    const { rows: [piece] } = await db.query("SELECT id FROM pieces WHERE owner_id='41'");
+    const { rows: [piece] } = await db.query("SELECT id, photo_url FROM pieces WHERE owner_id='41'");
     const list = () => post('41', 'resale', { action: 'list', piece: piece.id, price: '25.50' });
     expect((await list()).status).toBe(409);
     expect((await request('/dev/41/resale')).html).toContain('Configurer Stripe · Particulière');
@@ -160,6 +160,7 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
     expect(onboarding.html).toContain('Reprendre la configuration Stripe');
     expect(onboarding.html).not.toContain('Configurer Stripe · Particulière');
     expect((await list()).html).toContain('Annonce publiée.');
+    expect((await request('/dev/42/resale')).html).toContain('src="' + piece.photo_url + '" alt="Sac revente"');
     const { rows: [listing] } = await db.query('SELECT * FROM listings WHERE piece_id=$1', [piece.id]);
     expect(listing.price_cents).toBe(2550);
     const buy = (id: string) => post(id, 'resale', { action: 'buy', listing: listing.id });
