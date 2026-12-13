@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { Config } from './config.js';
 
 export const photoLimit = 512 * 1024;
@@ -6,6 +6,10 @@ export const maxPhotos = 5;
 export const photoFormLimit = Math.ceil(photoLimit * 4 / 3) + 12 * 1024;
 export const demoPhotoPath = /^\/dev\/photos\/[\da-f-]{36}\.jpg$/;
 const bucket = 'atelier-photos';
+
+export function photoRevision(urls: readonly string[]) {
+  return createHash('sha256').update(JSON.stringify(urls)).digest('hex');
+}
 
 function jpegFrame(photo: Buffer) {
   const end = photo.length - 2;

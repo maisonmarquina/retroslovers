@@ -3,7 +3,7 @@ import { brandName } from './brand.js';
 import { validClassification } from './catalog.js';
 import type { Config } from './config.js';
 import { transaction } from './db.js';
-import { maxPhotos, readPhotos, type Photos } from './photos.js';
+import { maxPhotos, photoRevision, readPhotos, type Photos } from './photos.js';
 import { canPost, inviteToken, memberId, platformFee, tokenHash, uuid } from './security.js';
 import type { Mail, Payment, Shopify } from './services.js';
 import { addressLabel, legalText, validSiret, type Buyer, type SaleEvent, type SellerKind, type SellerProfile } from './sellers.js';
@@ -84,8 +84,8 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail, phot
       const selector = '<label>Univers<select name="world">' + worlds.filter(([world]) => canPost(world, id === config.maisonId))
         .map(([world, label]) => '<option value="' + world + '">' + label + '</option>').join('') + '</select></label>';
       return collections + section('Publier une pièce femme', editor('piece', selector + classificationFields() + field('Titre', 'title', 'text', 'required maxlength="100"') +
-        photoFields(true, maxPhotos - 1) +
-        '<label>Description<textarea name="description" maxlength="1000"></textarea></label><button disabled>Publier</button>'));
+        photoFields() +
+        '<label>Description<textarea name="description" maxlength="1000"></textarea></label><button data-photo-save disabled>Publier</button>'));
     }
     if (!member) return '';
     if (view === 'studio') {
@@ -354,18 +354,30 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail, phot
       ' FROM pieces p LEFT JOIN seller_profiles s ON s.member_id=p.owner_id WHERE p.id=$1', [id])).rows[0];
   }
 
-  async function addPiecePhotos(id: string, owner: string, value: unknown) {
+  async function savePiecePhotos(id: string, owner: string, body: Record<string, unknown>) {
     if (!uuid.test(id)) throw new HttpError(404, 'Pièce introuvable.');
-    const images = readPhotos(value);
+    const order = body.photo_order;
+    const images = order !== undefined && body.photo === undefined ? [] : readPhotos(body.photo);
     if (!images) throw invalid('Ajoutez des photos JPEG valides (512 Ko au total après compression).');
     await transaction(db, async client => {
-      const { rows: [piece] } = await client.query<{ owner_id: string; extra_photo_urls: string[] }>(
-        'SELECT owner_id, extra_photo_urls FROM pieces WHERE id=$1 FOR UPDATE', [id]);
+      const { rows: [piece] } = await client.query<Pick<Piece, 'photo_url' | 'extra_photo_urls'> & { owner_id: string }>(
+        'SELECT owner_id, photo_url, extra_photo_urls FROM pieces WHERE id=$1 FOR UPDATE', [id]);
       if (!piece) throw new HttpError(404, 'Pièce introuvable.');
-      if (piece.owner_id !== owner) throw new HttpError(403, 'Seule la propriétaire peut ajouter des photos.');
-      if (1 + piece.extra_photo_urls.length + images.length > maxPhotos) throw invalid('Une pièce peut avoir 5 photos au maximum.');
-      const urls = await Promise.all(images.map(image => photos.put(image)));
-      await client.query('UPDATE pieces SET extra_photo_urls=extra_photo_urls || $2::text[] WHERE id=$1', [id, urls]);
+      if (piece.owner_id !== owner) throw new HttpError(403, 'Seule la propriétaire peut modifier les photos.');
+      const existing = [piece.photo_url, ...piece.extra_photo_urls];
+      const expected = [...existing.map((_, index) => 'e' + index), ...images.map((_, index) => 'n' + index)];
+      if (expected.length > maxPhotos) throw invalid('Une pièce peut avoir 5 photos au maximum.');
+      let placement = expected;
+      if (order !== undefined) {
+        if (body.photo_revision !== photoRevision(existing)) throw new HttpError(409, 'Les photos ont changé. Rechargez la fiche et réessayez.');
+        placement = typeof order === 'string' ? order.split(',') : [];
+        if (placement.length !== expected.length || new Set(placement).size !== expected.length ||
+          !placement.every(slot => expected.includes(slot))) throw invalid('L’ordre des photos est non valide.');
+      }
+      const uploaded = await Promise.all(images.map(image => photos.put(image)));
+      const urls = [...existing, ...uploaded];
+      const [cover, ...extras] = placement.map(slot => urls[expected.indexOf(slot)]);
+      await client.query('UPDATE pieces SET photo_url=$2, extra_photo_urls=$3 WHERE id=$1', [id, cover, extras]);
     });
   }
 
@@ -374,5 +386,5 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail, phot
     return (await db.query<Look>('SELECT l.*, s.kind AS seller_kind FROM looks l LEFT JOIN seller_profiles s ON s.member_id=l.owner_id WHERE l.id=$1 AND l.shared', [id])).rows[0];
   }
 
-  return { ensureMember, render, act, invite, reconcile, fakeCheckout, invoice, piece, addPiecePhotos, sharedLook };
+  return { ensureMember, render, act, invite, reconcile, fakeCheckout, invoice, piece, savePiecePhotos, sharedLook };
 }

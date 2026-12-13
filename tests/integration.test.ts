@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { readConfig } from '../src/config.js';
 import { migrate } from '../src/db.js';
-import { photoFormLimit } from '../src/photos.js';
+import { photoFormLimit, photoRevision } from '../src/photos.js';
 import { formToken, tokenHash } from '../src/security.js';
 import { createServices } from '../src/services.js';
 
@@ -176,6 +176,39 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
     await post(owner, 'resale', individual);
     await post(owner, 'resale', { action: 'list', piece: piece.id, price: '14' });
     expect((await request('/dev/20/resale')).html).toContain('/dev/20/piece/' + piece.id);
+  });
+
+  it('allows only the owner to promote and reorder existing and new photos, including at the five-photo limit', async () => {
+    const owner = '62';
+    expect((await publish(owner, 'Photos réorganisées')).status).toBe(200);
+    const { rows: [piece] } = await db.query('SELECT id, photo_url FROM pieces WHERE owner_id=$1', [owner]);
+    const detail = '/proxy/piece/' + piece.id;
+    const path = detail + '?' + signed(owner);
+    const revision = photoRevision([piece.photo_url]);
+    const edit = new URLSearchParams({ action: 'add-photos', _csrf: formToken(config.clientSecret, owner),
+      photo_order: 'n0,e0,n1,n2,n3', photo_revision: revision });
+    for (let i = 0; i < 4; i++) edit.append('photo', image);
+    const saved = await request(path, edit);
+    expect(saved.status).toBe(200);
+    expect(saved.html).toContain('Photos enregistrées.');
+    const { rows: [ordered] } = await db.query('SELECT photo_url, extra_photo_urls FROM pieces WHERE id=$1', [piece.id]);
+    expect(ordered.photo_url).not.toBe(piece.photo_url);
+    expect(ordered.extra_photo_urls).toHaveLength(4);
+    expect(ordered.extra_photo_urls[0]).toBe(piece.photo_url);
+    expect(saved.html).toContain('Organiser les photos');
+    expect(saved.html).not.toContain('data-photo-picker');
+    const reorder = { action: 'add-photos', _csrf: formToken(config.clientSecret, owner),
+      photo_order: 'e4,e0,e2,e1,e3', photo_revision: photoRevision([ordered.photo_url, ...ordered.extra_photo_urls]) };
+    expect((await request(detail + '?' + signed('63'), { ...reorder, _csrf: formToken(config.clientSecret, '63') })).status).toBe(403);
+    expect((await request(path, { ...reorder, photo_order: 'e4,e0,e2,e1,e1' })).status).toBe(400);
+    expect((await request(path, { ...reorder, photo_order: 'e4,e0,e2,e1,n0' })).status).toBe(400);
+    expect((await request(path, { ...reorder, photo_order: 'e4,e0,e2,e1,e3,n0', photo: image })).status).toBe(400);
+    expect((await request(path, reorder)).status).toBe(200);
+    expect((await request(path, reorder)).status).toBe(409);
+    const { rows: [final] } = await db.query('SELECT photo_url, extra_photo_urls FROM pieces WHERE id=$1', [piece.id]);
+    expect([final.photo_url, ...final.extra_photo_urls]).toEqual([
+      ordered.extra_photo_urls[3], ordered.photo_url, ordered.extra_photo_urls[1], piece.photo_url, ordered.extra_photo_urls[2]
+    ]);
   });
 
   it('only allows women’s categories and size pairs in publication, resale and PostgreSQL', async () => {
