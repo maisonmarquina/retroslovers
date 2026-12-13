@@ -1,3 +1,4 @@
+import { brandName } from './brand.js';
 import { categories, sizes } from './catalog.js';
 import type { SellerKind } from './sellers.js';
 
@@ -9,7 +10,7 @@ export const labels: Record<View, string> = {
 export const worlds = [
   ['vintage', 'Les Archives · Vintage', 'Des pièces femme choisies pour leur histoire.'],
   ['selection', 'La Sélection · Contemporain', 'Un regard sur le vestiaire féminin contemporain.'],
-  ['signature', 'La Signature', 'Les créations de la Maison Marquina pour le vestiaire féminin.']
+  ['signature', 'La Signature', 'Les créations d’' + brandName + ' pour le vestiaire féminin.']
 ] as const;
 
 export function esc(value: unknown) {
@@ -46,9 +47,9 @@ export function photo(url: string | null, title: string) {
 }
 export function layout(origin: string, title: string, content: string, nav?: string, current?: View, notice?: string) {
   return '<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
-    '<meta name="referrer" content="no-referrer"><title>' + esc(title) + ' · Atelier Marquina</title><link rel="stylesheet" href="' +
-    esc(origin) + '/atelier.css"></head><body><main><header><p class="eyebrow">Maison Marquina / Espace membres</p><h1>' + esc(title) +
-    '</h1></header>' + (nav ? '<nav aria-label="Sections de l’Atelier">' + views.map(view =>
+    '<meta name="referrer" content="no-referrer"><title>' + esc(title) + ' · ' + esc(brandName) + '</title><link rel="stylesheet" href="' +
+    esc(origin) + '/atelier.css"></head><body><main><header><p class="eyebrow">' + esc(brandName) + ' / Espace membres</p><h1>' + esc(title) +
+    '</h1></header>' + (nav ? '<nav aria-label="Sections d’' + esc(brandName) + '">' + views.map(view =>
       '<a href="' + esc(nav + '/' + view) + '"' + (view === current ? ' aria-current="page"' : '') + '>' + labels[view] + '</a>').join('') + '</nav>' : '') +
     (notice ? '<p class="notice" role="status">' + esc(notice) + '</p>' : '') + content + '</main></body></html>';
 }

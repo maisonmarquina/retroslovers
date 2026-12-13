@@ -3,6 +3,7 @@ import express, { type ErrorRequestHandler, type Request, type Response } from '
 import Stripe from 'stripe';
 import type { Pool } from 'pg';
 import { atelier, HttpError } from './atelier.js';
+import { brandName } from './brand.js';
 import type { Config } from './config.js';
 import { annualCsv, annualSales, annualTable } from './reporting.js';
 import { addressLabel, euros, invoiceAmounts, invoiceNumber, legalText } from './sellers.js';
@@ -58,7 +59,7 @@ export function createApp(db: Pool, config: Config, services = createServices(co
       }
     }
     const content = (member || view === 'worlds') ? await service.render(view, member, csrf, base) :
-      '<p>Pour rejoindre l’Atelier, vous devez être connectée à votre compte Shopify.</p>' + link('/account/login', 'Se connecter', true);
+      '<p>Pour rejoindre ' + esc(brandName) + ', vous devez être connectée à votre compte Shopify.</p>' + link('/account/login', 'Se connecter', true);
     res.send(layout(config.origin, labels[view], extra + content, base, view, notice));
   }
 
@@ -90,7 +91,7 @@ export function createApp(db: Pool, config: Config, services = createServices(co
       return;
     }
     if (document !== 'dac7' && document !== 'dac7.csv') throw new HttpError(404, 'Page introuvable.');
-    if (member !== config.maisonId) throw new HttpError(403, 'Espace réservé à la Maison.');
+    if (member !== config.maisonId) throw new HttpError(403, 'Espace réservé à ' + brandName + '.');
     const year = req.query.year ?? new Intl.DateTimeFormat('fr-FR', { year: 'numeric', timeZone: 'Europe/Paris' }).format();
     if (typeof year !== 'string' || !/^20[2-9][0-9]$/.test(year)) throw new HttpError(400, 'Année non valide.');
     const rows = await annualSales(db, Number(year));
@@ -98,7 +99,7 @@ export function createApp(db: Pool, config: Config, services = createServices(co
       res.type('text/csv').attachment('atelier-dac7-' + year + '.csv').send('\uFEFF' + annualCsv(rows));
       return;
     }
-    res.send(layout(config.origin, 'Suivi DAC7 · Maison', '<p>Suivi interne des ventes payées par année civile. Les seuils sont des alertes de revue, pas une déclaration fiscale.</p>' +
+    res.send(layout(config.origin, 'Suivi DAC7 · ' + brandName, '<p>Suivi interne des ventes payées par année civile. Les seuils sont des alertes de revue, pas une déclaration fiscale.</p>' +
       '<form method="get"><label>Année<input required type="number" name="year" value="' + year + '"></label>' + button('Afficher') + '</form>' +
       link(base + '/dac7.csv?year=' + year, 'Exporter le CSV') + annualTable(rows)));
   }
@@ -117,7 +118,7 @@ export function createApp(db: Pool, config: Config, services = createServices(co
   });
   app.get('/invite/:token', async (req, res) => {
     await service.invite(req.params.token);
-    res.send(layout(config.origin, 'Votre invitation', '<p>Une amie vous invite à découvrir le vestiaire féminin de l’Atelier Marquina.</p>' +
+    res.send(layout(config.origin, 'Votre invitation', '<p>Une amie vous invite à découvrir le vestiaire féminin d’' + esc(brandName) + '.</p>' +
       form('accept', field('Prénom', 'first', 'text', 'required maxlength="80" autocomplete="given-name"') +
         field('Nom', 'last', 'text', 'required maxlength="80" autocomplete="family-name"') +
         field('Adresse e-mail de l’invitation', 'email', 'email', 'required maxlength="254" autocomplete="email"') + button('Accepter l’invitation'))));
@@ -125,15 +126,15 @@ export function createApp(db: Pool, config: Config, services = createServices(co
   app.post('/invite/:token', async (req, res) => {
     if (req.body?.action !== 'accept') throw new HttpError(400, 'Action indisponible.');
     await service.invite(req.params.token, req.body);
-    res.send(layout(config.origin, 'Bienvenue à l’Atelier', '<p>Invitation acceptée. Vous suivez déjà votre amie dans le Cercle.</p>' +
+    res.send(layout(config.origin, 'Bienvenue chez ' + brandName, '<p>Invitation acceptée. Vous suivez déjà votre amie dans le Cercle.</p>' +
       (config.legacyAccounts ? '<p>Si vous n’avez pas encore de compte, cherchez l’e-mail d’activation Shopify.</p>' :
         '<p>Utilisez votre adresse e-mail pour vous connecter à la boutique via le code Shopify.</p>') +
       link('https://' + config.shop + '/account/login', 'Accéder à mon compte')));
   });
 
   if (config.fake) {
-    app.get('/', (_req, res) => res.send(layout(config.origin, 'Atelier de démonstration',
-      link('/dev/1/worlds', 'Membre 1') + ' ' + link('/dev/2/worlds', 'Membre 2') + ' ' + link('/dev/3/worlds', 'Maison'))));
+    app.get('/', (_req, res) => res.send(layout(config.origin, 'Démonstration',
+      link('/dev/1/worlds', 'Membre 1') + ' ' + link('/dev/2/worlds', 'Membre 2') + ' ' + link('/dev/3/worlds', brandName + ' · Administration'))));
     app.get('/dev/checkout/:session', async (req, res) => {
       const sale = await service.fakeCheckout(req.params.session);
       if (!sale) throw new HttpError(404, 'Paiement introuvable.');
@@ -176,7 +177,7 @@ export function createApp(db: Pool, config: Config, services = createServices(co
       return;
     }
     console.error('Atelier request failed:', error instanceof Error ? error.name : 'unknown error');
-    res.status(500).send(layout(config.origin, 'L’Atelier est temporairement indisponible.', ''));
+    res.status(500).send(layout(config.origin, brandName + ' est temporairement indisponible.', ''));
   };
   app.use(errors);
   return app;

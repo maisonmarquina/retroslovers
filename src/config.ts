@@ -1,3 +1,5 @@
+import { brandName } from './brand.js';
+
 export interface Config {
   fake: boolean;
   origin: string;
@@ -38,5 +40,5 @@ export function readConfig(env = process.env): Config {
     stripeKey: required('STRIPE_SECRET_KEY', 'sk_test_fake'),
     stripeWebhook: required('STRIPE_WEBHOOK_SECRET', 'whsec_fake'),
     resendKey: required('RESEND_API_KEY', 'fake'),
-    resendFrom: required('RESEND_FROM', 'Atelier <atelier@example.test>') };
+    resendFrom: required('RESEND_FROM', brandName + ' <atelier@example.test>') };
 }

@@ -35,4 +35,4 @@ dd{margin:0;overflow-wrap:anywhere}
 table{width:100%;border-collapse:collapse}
 td,th{padding:.5rem;border-bottom:1px solid currentColor;text-align:left}
 .table-wrap{overflow:auto}
-@media print{nav,.action,.eyebrow{display:none}}
+@media print{nav,.action{display:none}}

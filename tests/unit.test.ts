@@ -51,6 +51,7 @@ it('rounds the Stripe fee in cents from basis points', () => {
 });
 it('only permits fake identities outside production', () => {
   expect(() => readConfig({ NODE_ENV: 'production', DEV_FAKE_EXTERNALS: '1' })).toThrow('disabled');
+  expect(readConfig({ DEV_FAKE_EXTERNALS: '1' }).resendFrom).toBe('Atelier Alba De Rosa <atelier@example.test>');
 });
 it('checks the Stripe signature and only settles paid/expired Checkout events', () => {
   const stripe = new Stripe('sk_test_fake');

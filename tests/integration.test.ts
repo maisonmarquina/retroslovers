@@ -106,7 +106,7 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
     const look = await submit(rows[0].id);
     expect(look.html).toContain('Look enregistré.');
     const shared = look.html.match(/\/looks\/[a-f0-9-]{36}/)![0];
-    expect((await request(shared)).html).toContain('Veste Atelier');
+    expect((await request(shared)).html).toContain('Veste Atelier Alba De Rosa');
     const id = shared.split('/').at(-1)!;
     expect((await post('22', 'studio', { action: 'share', look: id, shared: '0' })).status).toBe(404);
     expect((await post('21', 'studio', { action: 'share', look: id, shared: '0' })).status).toBe(200);
@@ -171,6 +171,7 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
       for (const member of ['61', '62']) {
         const invoice = await request('/dev/' + member + '/invoice/' + id);
         expect(invoice.html).toContain('Facture 61-00000' + (i + 1));
+        expect(invoice.html).toContain('Atelier Alba De Rosa / Espace membres');
         expect(invoice.html).toContain('TVA (20 %)');
         expect(invoice.html).toContain('Camille Démonstration');
       }
@@ -180,6 +181,7 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
     expect((await request('/dev/62/dac7.csv?year=' + year)).status).toBe(403);
     expect((await request('/proxy/dac7?' + signed('62'))).status).toBe(403);
     const table = await request('/proxy/dac7?' + signed('3'));
+    expect(table.html).toContain('Suivi DAC7 · Atelier Alba De Rosa');
     expect(table.html).toContain('Maison Test');
     const csv = await request('/dev/3/dac7.csv?year=' + year);
     expect(csv.html).toMatch(/"61";"Pro";"Maison Test".*;"2";"240,00\s€";"12,00\s€";"228,00\s€";"Oui"/);
@@ -192,7 +194,7 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
     expect(emails[0].email).toBe('ami@example.test');
     const path = new URL(emails[0].url).pathname;
     expect((await request(path)).html).toContain('Votre invitation');
-    expect((await request(path)).html).toContain('Une amie vous invite à découvrir le vestiaire féminin');
+    expect((await request(path)).html).toContain('Une amie vous invite à découvrir le vestiaire féminin d’Atelier Alba De Rosa.');
     const accept = { action: 'accept', first: 'Camille', last: 'Martin', email: 'ami@example.test' };
     expect((await request(path, { ...accept, email: 'different@example.test' })).status).toBe(400);
     const accepted = await Promise.all([request(path, accept), request(path, accept)]);

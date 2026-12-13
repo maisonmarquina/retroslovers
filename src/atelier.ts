@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import { brandName } from './brand.js';
 import { validClassification } from './catalog.js';
 import type { Config } from './config.js';
 import { transaction } from './db.js';
@@ -141,7 +142,7 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail }: Se
         classificationLabel(piece) + editor('list', (piece.category ? '' : classificationFields()) +
           field('Prix en euros', 'price', 'number', 'required step="0.01" min="1" max="100000"') + button('Mettre en vente'), { piece: piece.id }) +
         '</article>');
-      return (id === config.maisonId ? link(base + '/dac7', 'Suivi DAC7 · Maison', true) : '') + section('Paiements des vendeuses', onboard) +
+      return (id === config.maisonId ? link(base + '/dac7', 'Suivi DAC7 · ' + brandName, true) : '') + section('Paiements des vendeuses', onboard) +
         section('Mettre une pièce femme en vente', listingsForms.length ? '<div class="grid">' + listingsForms.join('') + '</div>'
           : '<p>Publiez d’abord une pièce femme dans Les Univers.</p>') +
         section('Les annonces', cards(listings.rows, listing => '<article class="' + esc(listing.world) + '"><h3>' + esc(listing.title) + '</h3>' +
@@ -159,7 +160,7 @@ export function atelier(db: Pool, config: Config, { shopify, payment, mail }: Se
     if (view === 'worlds' && body.action === 'piece') {
       const world = required(body.world, 15);
       const maison = world === 'signature' && id === config.maisonId;
-      if (!canPost(world, maison)) throw new HttpError(403, 'Cet univers est réservé à la Maison Marquina.');
+      if (!canPost(world, maison)) throw new HttpError(403, 'Cet univers est réservé à ' + brandName + '.');
       const photo = httpsUrl(required(body.photo, 2048));
       if (!photo) throw invalid('La photo doit utiliser une URL HTTPS.');
       const { category, size } = classification(body);

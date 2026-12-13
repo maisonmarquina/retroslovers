@@ -1,4 +1,5 @@
 import Stripe from 'stripe';
+import { brandName } from './brand.js';
 import type { Config } from './config.js';
 import { memberId } from './security.js';
 import { legalText, type SaleEvent, type SellerProfile } from './sellers.js';
@@ -117,7 +118,7 @@ export function createServices(config: Config): { shopify: Shopify; payment: Pay
     const customers = new Map<string, string>();
     return {
       shopify: {
-        async products() { return [{ id: 'demo-jacket', title: 'Veste Atelier', url: 'https://' + config.shop, image: null }]; },
+        async products() { return [{ id: 'demo-jacket', title: 'Veste ' + brandName, url: 'https://' + config.shop, image: null }]; },
         async customer(email) {
           if (!customers.has(email)) customers.set(email, String(BigInt('0x' + Buffer.from(await crypto.subtle.digest('SHA-256', Buffer.from(email))).subarray(0, 7).toString('hex')) + 1000n));
           return customers.get(email)!;
@@ -144,8 +145,8 @@ export function createServices(config: Config): { shopify: Shopify; payment: Pay
         const response = await fetch('https://api.resend.com/emails', {
           method: 'POST',
           headers: { Authorization: 'Bearer ' + config.resendKey, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ from: config.resendFrom, to: [email], subject: 'Votre invitation à l’Atelier Marquina',
-            text: 'Une amie vous invite à découvrir le vestiaire féminin de l’Atelier Marquina. Ce lien personnel expire dans sept jours : ' + url }),
+          body: JSON.stringify({ from: config.resendFrom, to: [email], subject: 'Votre invitation chez ' + brandName,
+            text: 'Une amie vous invite à découvrir le vestiaire féminin d’' + brandName + '. Ce lien personnel expire dans sept jours : ' + url }),
           signal: AbortSignal.timeout(10000)
         });
         if (!response.ok) throw new Error('Resend rejected the invitation');
