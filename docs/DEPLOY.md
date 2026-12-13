@@ -28,6 +28,12 @@ Le navigateur prépare jusqu’à cinq JPEG recadrés en portrait 4:5 (1 600 px 
 3. Dans l’éditeur du thème, ajouter les blocs de l’extension « Atelier Alba De Rosa » (application « Devin ») aux pages voulues : Les Univers, Studio de looks, Le Cercle, La Revente et Les Invitations. Aucun changement du dépôt du thème nécessaire. Vérifier la navigation et les formulaires dans le storefront en étant connectée avec un vrai compte client.
 4. Avec les nouveaux comptes Shopify (par défaut, `SHOPIFY_LEGACY_ACCOUNTS=0`), les amies invitées reçoivent le lien Resend puis se connectent avec le code Shopify à usage unique, à la même adresse. **Si la boutique utilise les comptes classiques**, mettre `SHOPIFY_LEGACY_ACCOUNTS=1` pour demander à Shopify d’envoyer en plus son e-mail d’activation aux nouvelles clientes.
 
+### Rotation du secret Shopify sans interrompre le proxy
+
+1. Générer le nouveau secret dans le Dev Dashboard sans révoquer l’ancien. Sur Render, préparer les deux variables avant de déployer : le nouveau secret dans `SHOPIFY_CLIENT_SECRET` et l’ancien dans `SHOPIFY_CLIENT_SECRET_PREVIOUS`. Ce second secret est facultatif et ne sert qu’à vérifier les signatures du proxy ; l’API Admin utilise uniquement le nouveau.
+2. Déployer et vérifier `/health`, puis `/apps/atelier/worlds` **depuis la boutique Shopify**. Vérifier également l’accès à l’API Admin avec le nouveau secret et mettre à jour les autres intégrations qui partagent l’application « Devin », notamment la synchronisation Drive → Shopify.
+3. Révoquer l’ancien secret dans Shopify, puis vérifier de nouveau le proxy depuis la boutique. Une fois la transition vérifiée, retirer `SHOPIFY_CLIENT_SECRET_PREVIOUS` de Render, redéployer et vérifier une dernière fois le proxy. Les formulaires ouverts avant le changement du secret principal peuvent nécessiter un rechargement.
+
 ## Stripe et validation
 
 - Ajouter un endpoint d’événements **du compte plateforme** : `{PUBLIC_URL}/webhooks/stripe`, événements `checkout.session.completed` et `checkout.session.expired`. Le mode v1 est EUR, carte uniquement. Une réservation impayée redevient disponible après l’expiration de la session et réception de l’événement.

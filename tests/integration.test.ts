@@ -18,7 +18,8 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
   let db: Pool;
   let server: Server;
   let url: string;
-  const config = readConfig({ DEV_FAKE_EXTERNALS: '1' });
+  const previousSecret = 'previous-test-secret';
+  const config = readConfig({ DEV_FAKE_EXTERNALS: '1', SHOPIFY_CLIENT_SECRET_PREVIOUS: previousSecret });
   const emails: { email: string; url: string }[] = [];
   beforeAll(async () => {
     admin = new Pool({ connectionString });
@@ -55,13 +56,19 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
   const individual = { action: 'onboard', kind: 'individual', name: 'Camille Test', birth: '1990-01-01', ...address };
   const company = { action: 'onboard', kind: 'company', name: 'Maison Test', email: 'atelier@example.test',
     siret: '73282932000074', vat: 'FR44732829320', regime: 'taxable', rate: '20', ...address };
-  const signed = (id: string, extra: Record<string, string> = {}) => {
+  const signed = (id: string, extra: Record<string, string> = {}, secret = config.clientSecret) => {
     const q = { logged_in_customer_id: id, path_prefix: config.prefix, shop: config.shop, timestamp: String(Math.floor(Date.now() / 1000)) };
     const params = { ...q, ...extra };
-    return new URLSearchParams({ ...params, signature: createHmac('sha256', config.clientSecret)
+    return new URLSearchParams({ ...params, signature: createHmac('sha256', secret)
       .update(Object.entries(params).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
         .map(([key, value]) => key + '=' + value).join('')).digest('hex') });
   };
+
+  it('accepts either Shopify proxy signing secret during rotation and rejects unknown signatures', async () => {
+    expect((await request('/proxy/worlds?' + signed(''))).status).toBe(200);
+    expect((await request('/proxy/worlds?' + signed('', {}, previousSecret))).status).toBe(200);
+    expect((await request('/proxy/worlds?' + signed('', {}, 'unknown-test-secret'))).status).toBe(401);
+  });
 
   it('enforces proxy auth before body parsing and limits writes per signed member', async () => {
     expect((await request('/proxy/resale', { unused: 'x'.repeat(20_000) })).status).toBe(401);

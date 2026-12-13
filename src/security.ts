@@ -13,7 +13,7 @@ export function safeEqual(a: string, b: string) {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
-export function verifyProxy(query: URLSearchParams, secret: string, shop: string, prefix: string, now = Date.now()) {
+export function verifyProxy(query: URLSearchParams, secrets: string | readonly string[], shop: string, prefix: string, now = Date.now()) {
   for (const key of ['signature', 'shop', 'timestamp', 'path_prefix', 'logged_in_customer_id']) {
     if (query.getAll(key).length > 1) return false;
   }
@@ -24,7 +24,9 @@ export function verifyProxy(query: URLSearchParams, secret: string, shop: string
     query.get('shop') !== shop || query.get('path_prefix') !== prefix) return false;
   const keys = [...new Set(query.keys())].filter(key => key !== 'signature').sort();
   const message = keys.map(key => key + '=' + query.getAll(key).join(',')).join('');
-  return safeEqual(createHmac('sha256', secret).update(message).digest('hex'), signature);
+  return (typeof secrets === 'string' ? [secrets] : secrets)
+    .map(secret => safeEqual(createHmac('sha256', secret).update(message).digest('hex'), signature))
+    .includes(true);
 }
 
 export function writeLimit(max: number) {
