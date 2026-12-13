@@ -37,6 +37,11 @@ it('builds harmonized 4:5 responsive image markup for cards, thumbnails, and pla
     .toBe('https://7v4n16-xg.myshopify.com/cdn/shop/files/sac.jpg?width=320&height=400&crop=center');
   expect(shopifyImageUrl('https://example.test/photo.jpg', 640)).toBeNull();
 
+  const detail = photo(cdn, 'Robe', { size: 'detail', eager: true });
+  expect(detail).toContain('loading="eager" fetchpriority="high" decoding="async" width="960" height="1200"');
+  expect(detail).toContain('width=480&amp;height=600&amp;crop=center 480w');
+  expect(detail).toContain('width=1280&amp;height=1600&amp;crop=center 1280w');
+
   const card = photo(cdn, 'Robe', { size: 'card', eager: true });
   expect(card).toContain('loading="eager" fetchpriority="high" decoding="async" width="640" height="800"');
   expect(card).toContain('width=320&amp;height=400&amp;crop=center 320w');

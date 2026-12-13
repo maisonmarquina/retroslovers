@@ -1,4 +1,4 @@
-:root{color-scheme:light;font-family:system-ui,sans-serif;color:#191817;background:#faf8f1;--photo-ratio:4/5;--card-min:14.5rem;--look-min:22rem;--thumb-min:7.5rem;--preview-max:11rem;--gap:.85rem}
+:root{color-scheme:light;font-family:system-ui,sans-serif;color:#191817;background:#faf8f1;--photo-ratio:4/5;--card-min:14.5rem;--look-min:22rem;--thumb-min:7.5rem;--preview-max:6rem;--gap:.85rem}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0}
@@ -24,7 +24,7 @@ section{padding:1.3rem;margin:1rem 0;border:1px solid currentColor}
 .selection{background:#fffefa}
 .signature{background:linear-gradient(120deg,#ddf2f3,#c8e8ea);color:#5e3b22}
 article,.items li{border:1px solid currentColor;padding:.85rem;min-width:0;width:100%;background:#ffffff75}
-article img,.items img,.photo-preview,.photo-empty{display:block;width:100%;height:auto;aspect-ratio:var(--photo-ratio);object-fit:cover;object-position:center;background:#ede9dc}
+article img,.items img,.photo-preview img,.photo-empty{display:block;width:100%;height:auto;aspect-ratio:var(--photo-ratio);object-fit:cover;object-position:center;background:#ede9dc}
 article img,.items img,.photo-empty{margin-bottom:.65rem}
 .items-thumb li{padding:.45rem;font-size:.85rem}
 .items-thumb img,.items-thumb .photo-empty{margin-bottom:.4rem}
@@ -37,7 +37,16 @@ form{display:grid;gap:.7rem;max-width:36rem;margin:.8rem 0;justify-items:start}
 label,fieldset{display:grid;gap:.25rem;width:100%}
 fieldset{border:1px solid currentColor;padding:.7rem}
 input:not([type=checkbox]),textarea,select{padding:.55rem;color:inherit;background:#fff;border:1px solid currentColor;font:inherit;width:100%}
-.photo-preview{max-width:var(--preview-max)}
+.photo-preview:not([hidden]){display:flex;flex-wrap:wrap;gap:.5rem}
+.photo-preview figure{width:var(--preview-max);margin:0}
+.piece-preview{color:inherit}
+.piece-details{max-width:38rem}
+.photo-gallery,.gallery-links{display:flex;list-style:none;margin:.65rem 0;padding:0}
+.photo-gallery{overflow-x:auto;scroll-snap-type:x mandatory}
+.photo-gallery li{flex:0 0 100%;min-width:0;scroll-snap-align:start}
+.photo-gallery img{margin-bottom:0}
+.gallery-links{gap:.4rem}
+.gallery-links a{display:grid;place-items:center;min-width:2.75rem;min-height:2.75rem;color:inherit;border:1px solid currentColor}
 form button:disabled{opacity:.5;cursor:not-allowed}
 .check{display:flex;gap:.4rem;align-items:center}
 button,.action{display:inline-block;border:1px solid currentColor;background:transparent;color:inherit;padding:.55rem .8rem;text-decoration:none;cursor:pointer}

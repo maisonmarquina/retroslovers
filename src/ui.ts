@@ -42,8 +42,9 @@ export const form = (action: string, content: string, csrf?: string, values: Rec
   (csrf ? '<input type="hidden" name="_csrf" value="' + esc(csrf) + '">' : '') +
   Object.entries(values).map(([k, v]) => '<input type="hidden" name="' + k + '" value="' + esc(v) + '">').join('') + content + '</form>';
 
-export type PhotoSize = 'card' | 'thumb';
+export type PhotoSize = 'detail' | 'card' | 'thumb';
 export const photoSizes: Record<PhotoSize, { width: number; height: number; widths: readonly number[]; sizes: string }> = {
+  detail: { width: 960, height: 1200, widths: [480, 960, 1280], sizes: '(max-width: 640px) 92vw, 608px' },
   card: { width: 640, height: 800, widths: [320, 640, 960], sizes: '(max-width: 600px) 92vw, (max-width: 960px) 45vw, 310px' },
   thumb: { width: 320, height: 400, widths: [160, 320, 480], sizes: '(max-width: 600px) 42vw, 150px' }
 };
@@ -78,7 +79,7 @@ export function layout(origin: string, title: string, content: string, nav?: str
 }
 
 export interface Classification { category: keyof typeof categories | null; size: string | null }
-export interface Piece extends Classification { id: string; title: string; description: string; photo_url: string; world: string; seller_kind?: SellerKind }
+export interface Piece extends Classification { id: string; title: string; description: string; photo_url: string; extra_photo_urls: string[]; world: string; seller_kind?: SellerKind }
 export interface LookItem { title: string; image: string | null; url?: string; world?: string }
 export function sellerBadge(kind?: SellerKind) {
   return '<span class="seller-badge">' + (kind === 'company' ? 'Pro' : 'Particulière') + '</span>';
@@ -86,9 +87,30 @@ export function sellerBadge(kind?: SellerKind) {
 export function classificationLabel({ category, size }: Classification) {
   return category && size ? '<p>' + esc(categories[category] + ' · ' + size) + '</p>' : '';
 }
-export function pieceCard(piece: Piece, eager = false) {
-  return '<article class="photo-card ' + esc(piece.world) + '">' + photo(piece.photo_url, piece.title, { size: 'card', eager }) + '<h3>' + esc(piece.title) + '</h3>' +
+export function piecePreview(piece: Pick<Piece,'id'|'photo_url'|'title'>, base: string, eager = false) {
+  return '<a class="piece-preview" href="' + esc(base + '/piece/' + piece.id) + '" aria-label="' + esc(piece.title) + '">' +
+    photo(piece.photo_url, piece.title, { size: 'card', eager }) + '<h3>' + esc(piece.title) + '</h3></a>';
+}
+export function pieceCard(piece: Piece, base: string, eager = false) {
+  return '<article class="photo-card ' + esc(piece.world) + '">' + piecePreview(piece, base, eager) +
     sellerBadge(piece.seller_kind) + classificationLabel(piece) + '<p>' + esc(piece.description) + '</p></article>';
+}
+export function pieceDetails(piece: Piece) {
+  const photos = [piece.photo_url, ...piece.extra_photo_urls].map((url, i) => photo(url, piece.title + ' — photo ' + (i + 1),
+    { size: 'detail', eager: i === 0 })).filter(Boolean);
+  const controls = photos.length > 1 ? '<p>Balayez pour voir les autres photos ou choisissez une photo :</p><ol class="gallery-links">' +
+    photos.map((_, i) => '<li><a href="#photo-' + (i + 1) + '" aria-label="Photo ' + (i + 1) + '">' + (i + 1) + '</a></li>').join('') + '</ol>' : '';
+  return '<article class="piece-details ' + esc(piece.world) + '">' + controls +
+    '<ul class="photo-gallery" aria-label="Photos de la pièce"' + (controls ? ' tabindex="0"' : '') + '>' +
+    photos.map((image, i) => '<li id="photo-' + (i + 1) + '">' + image + '</li>').join('') + '</ul>' +
+    sellerBadge(piece.seller_kind) + classificationLabel(piece) + '<p>' + esc(piece.description) + '</p></article>';
+}
+export function photoFields(cover: boolean, extraSlots: number) {
+  return (cover ? '<label>Ajouter une photo de couverture<input type="file" accept="image/*" data-photo-picker required></label>' : '') +
+    '<label>Photos supplémentaires (' + extraSlots + ' maximum)<input type="file" accept="image/*" data-photo-extras="' +
+    extraSlots + '" multiple' + (cover ? '' : ' required') + '></label>' +
+    '<div data-photo-payload hidden></div><div class="photo-preview" hidden></div>' +
+    '<span data-photo-status role="status"></span><noscript>Activez JavaScript pour ajouter des photos.</noscript>';
 }
 export function lookItems(items: LookItem[], ownerKind?: SellerKind, size: PhotoSize = 'card') {
   return '<ul class="items' + (size === 'thumb' ? ' items-thumb' : '') + '">' + items.map((item, i) => {
