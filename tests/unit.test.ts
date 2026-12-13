@@ -7,15 +7,17 @@ import { readConfig } from '../src/config.js';
 import { canPost, inviteToken, platformFee, tokenHash, verifyProxy } from '../src/security.js';
 import { accountParams, paymentEvent } from '../src/services.js';
 import { dac7Review, invoiceAmounts, invoiceNumber, validSiret } from '../src/sellers.js';
+import { photo, shopifyImageUrl } from '../src/ui.js';
 
 it.each([
-  { width: 2400, height: 1800, crop: [480, 0, 1440, 1800], output: [1280, 1600] },
+  { width: 2400, height: 1800, crop: [480, 0, 1440, 1800], output: [960, 1200] },
   { width: 800, height: 1600, crop: [0, 300, 800, 1000], output: [800, 1000] }
 ])('center crops a $width × $height upload to a 4:5 JPEG', async ({ width, height, crop, output }) => {
   const draws: number[][] = [];
+  const ctx = { imageSmoothingEnabled: false, imageSmoothingQuality: '', fillRect() {}, drawImage: (_image: unknown, ...coords: number[]) => draws.push(coords) };
   const canvas = {
     width: 0, height: 0,
-    getContext: () => ({ fillRect() {}, drawImage: (_image: unknown, ...coords: number[]) => draws.push(coords) }),
+    getContext: () => ctx,
     toBlob: (callback: (jpeg: Blob) => void, type: string) => callback(new Blob(['jpeg'], { type }))
   };
   const script = readFileSync(new URL('../public/photo-upload.js', import.meta.url), 'utf8');
@@ -25,7 +27,33 @@ it.each([
     document: { querySelectorAll: () => [], createElement: () => canvas }
   });
   expect(draws).toEqual([[...crop, 0, 0, ...output]]);
-  expect([canvas.width, canvas.height, jpeg.type]).toEqual([...output, 'image/jpeg']);
+  expect([canvas.width, canvas.height, jpeg.type, ctx.imageSmoothingEnabled, ctx.imageSmoothingQuality]).toEqual([...output, 'image/jpeg', true, 'high']);
+});
+
+it('builds harmonized 4:5 responsive image markup for cards, thumbnails, and placeholders', () => {
+  const cdn = 'https://cdn.shopify.com/s/files/1/0001/products/robe.jpg?v=1';
+  expect(shopifyImageUrl(cdn, 640)).toBe('https://cdn.shopify.com/s/files/1/0001/products/robe.jpg?v=1&width=640&height=800&crop=center');
+  expect(shopifyImageUrl('https://7v4n16-xg.myshopify.com/cdn/shop/files/sac.jpg', 320))
+    .toBe('https://7v4n16-xg.myshopify.com/cdn/shop/files/sac.jpg?width=320&height=400&crop=center');
+  expect(shopifyImageUrl('https://example.test/photo.jpg', 640)).toBeNull();
+
+  const detail = photo(cdn, 'Robe', { size: 'detail', eager: true });
+  expect(detail).toContain('loading="eager" fetchpriority="high" decoding="async" width="960" height="1200"');
+  expect(detail).toContain('width=480&amp;height=600&amp;crop=center 480w');
+  expect(detail).toContain('width=1280&amp;height=1600&amp;crop=center 1280w');
+
+  const card = photo(cdn, 'Robe', { size: 'card', eager: true });
+  expect(card).toContain('loading="eager" fetchpriority="high" decoding="async" width="640" height="800"');
+  expect(card).toContain('width=320&amp;height=400&amp;crop=center 320w');
+  expect(card).toContain('width=960&amp;height=1200&amp;crop=center 960w');
+
+  const thumb = photo(cdn, 'Robe', { size: 'thumb' });
+  expect(thumb).toContain('loading="lazy" decoding="async" width="320" height="400"');
+  expect(thumb).toContain('width=160&amp;height=200&amp;crop=center 160w');
+  expect(thumb).toContain('width=480&amp;height=600&amp;crop=center 480w');
+
+  expect(photo(null, 'Vide')).toBe('');
+  expect(photo(null, 'Vide', { placeholder: true })).toBe('<div class="photo-empty" aria-hidden="true"></div>');
 });
 
 describe('Shopify app proxy', () => {

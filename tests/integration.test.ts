@@ -134,6 +134,10 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
     expect(published.html).toContain(path);
     const stored = await fetch(url + path);
     expect(stored.headers.get('content-type')).toBe('image/jpeg');
+    expect(stored.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
+    expect((await fetch(url + '/atelier.css')).headers.get('cache-control')).toBe('public, max-age=300');
+    expect((await fetch(url + '/proxy/photo-upload.js?' + signed(member))).headers.get('cache-control')).toBe('private, max-age=300');
+    expect((await fetch(url + route)).headers.get('cache-control')).toBe('no-store');
     expect(Buffer.from(await stored.arrayBuffer()).toString('base64url')).toBe(image);
     await db.query("INSERT INTO pieces (owner_id,world,title,description,photo_url) VALUES ($1,'vintage','Archive','','https://example.test/archive.jpg')", [member]);
     expect((await request('/proxy/worlds?' + signed(''))).html).toContain('src="https://example.test/archive.jpg"');
@@ -240,8 +244,14 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
     expect((await submit(rows[1].id)).status).toBe(400);
     const look = await submit(rows[0].id);
     expect(look.html).toContain('Look enregistré.');
+    expect(look.html).toContain('class="items items-thumb"');
+    expect(look.html).toContain('width="320" height="400"');
+    expect(look.html).toContain('class="photo-empty"');
     const shared = look.html.match(/\/looks\/[a-f0-9-]{36}/)![0];
-    expect((await request(shared)).html).toContain('Veste Atelier Alba De Rosa');
+    const sharedPage = (await request(shared)).html;
+    expect(sharedPage).toContain('Veste Atelier Alba De Rosa');
+    expect(sharedPage).toContain('width="640" height="800"');
+    expect(sharedPage).toContain('class="photo-empty"');
     const id = shared.split('/').at(-1)!;
     expect((await post('22', 'studio', { action: 'share', look: id, shared: '0' })).status).toBe(404);
     expect((await post('21', 'studio', { action: 'share', look: id, shared: '0' })).status).toBe(200);

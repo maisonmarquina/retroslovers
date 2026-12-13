@@ -86,11 +86,18 @@ function shopify(config: Config): Shopify {
     if (!result.data || result.errors?.length) throw new Error('Shopify Admin GraphQL request failed');
     return result.data;
   }
+  let cachedProducts: { items: Product[]; until: number } | undefined;
+  let pendingProducts: Promise<Product[]> | undefined;
   return {
     async products() {
-      const result = await graph<{ products: { nodes: Array<{ id: string; title: string; onlineStoreUrl: string | null; featuredImage: { url: string } | null }> } }>(
-        '{ products(first: 40, query: "status:active") { nodes { id title onlineStoreUrl featuredImage { url } } } }');
-      return result.products.nodes.flatMap(p => p.onlineStoreUrl ? [{ id: p.id, title: p.title, url: p.onlineStoreUrl, image: p.featuredImage?.url ?? null }] : []);
+      if (cachedProducts && cachedProducts.until > Date.now()) return cachedProducts.items;
+      return pendingProducts ??= (async () => {
+        const result = await graph<{ products: { nodes: Array<{ id: string; title: string; onlineStoreUrl: string | null; featuredImage: { url: string } | null }> } }>(
+          '{ products(first: 40, query: "status:active") { nodes { id title onlineStoreUrl featuredImage { url } } } }');
+        const items = result.products.nodes.flatMap(p => p.onlineStoreUrl ? [{ id: p.id, title: p.title, url: p.onlineStoreUrl, image: p.featuredImage?.url ?? null }] : []);
+        cachedProducts = { items, until: Date.now() + 60_000 };
+        return items;
+      })().finally(() => { pendingProducts = undefined; });
     },
     async customer(email, first, last) {
       const found = await graph<{ customers: { nodes: { id: string; email: string }[] } }>(

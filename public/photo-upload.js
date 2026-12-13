@@ -1,3 +1,4 @@
+const photoTarget = 256 * 1024;
 const photoLimit = 512 * 1024;
 const maxPhotos = 5;
 
@@ -13,16 +14,22 @@ async function resizedJpeg(file, limit = photoLimit) {
     const cropWidth = cropHeight * 4 / 5;
     const x = (image.naturalWidth - cropWidth) / 2;
     const y = (image.naturalHeight - cropHeight) / 2;
-    for (const [edge, quality] of [[1600, .85], [1600, .7], [1200, .75], [900, .7], [600, .65], [400, .6]]) {
+    const target = Math.min(limit, photoTarget);
+    let fallback;
+    for (const [edge, quality] of [[1200, .82], [1200, .72], [1000, .75], [800, .72], [600, .65], [400, .6]]) {
       const units = Math.max(1, Math.floor(Math.min(edge, cropHeight) / 5));
       canvas.width = units * 4;
       canvas.height = units * 5;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
       ctx.fillStyle = '#fff';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(image, x, y, cropWidth, cropHeight, 0, 0, canvas.width, canvas.height);
       const jpeg = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', quality));
-      if (jpeg?.type === 'image/jpeg' && jpeg.size <= limit) return jpeg;
+      if (jpeg?.type === 'image/jpeg' && jpeg.size <= target) return jpeg;
+      if (jpeg?.type === 'image/jpeg' && jpeg.size <= limit && (!fallback || jpeg.size < fallback.size)) fallback = jpeg;
     }
+    if (fallback) return fallback;
     throw new Error();
   } finally {
     URL.revokeObjectURL(url);
@@ -141,6 +148,9 @@ for (const editor of document.querySelectorAll('[data-photo-editor]')) {
         item.url = URL.createObjectURL(jpeg);
         item.encoded = encoded;
         img.src = item.url;
+        img.width = 160;
+        img.height = 200;
+        img.decoding = 'async';
         img.alt = '';
         if (!retained[index]) {
           item.row.append(img);
