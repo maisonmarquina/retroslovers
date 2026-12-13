@@ -1,0 +1,30 @@
+{{ 'atelier-validation.css' | asset_url | stylesheet_tag }}
+<script src="{{ 'atelier-validation.js' | asset_url }}" defer="defer"></script>
+
+<section class="atelier-validation" lang="fr" data-atelier-validation>
+  <div class="atelier-validation__card">
+    <p class="atelier-validation__wordmark"><span>Atelier</span> Alba De Rosa</p>
+    <p class="atelier-kicker" data-validation-reference>Fiche produit</p>
+    <h1 data-validation-title tabindex="-1">Validation de la fiche</h1>
+    <p data-validation-message>Pour ouvrir une fiche produit, utilise l’un des boutons dans ton e-mail.</p>
+    <form data-validation-form hidden>
+      <div data-validation-edits hidden>
+        <label for="ValidationTitle">Titre</label>
+        <input id="ValidationTitle" name="entry.1478297647" type="text" required disabled>
+        <label for="ValidationPrice">Prix (€)</label>
+        <input id="ValidationPrice" name="entry.2144430754" type="number" min="0.01" step="0.01" required disabled>
+        <label for="ValidationDescription">Description</label>
+        <textarea id="ValidationDescription" name="entry.1396660894" rows="4" disabled></textarea>
+      </div>
+      <button type="submit"></button>
+      <p role="status" data-validation-status></p>
+    </form>
+  </div>
+</section>
+
+{% schema %}
+{
+  "name": "Atelier validation",
+  "settings": []
+}
+{% endschema %}

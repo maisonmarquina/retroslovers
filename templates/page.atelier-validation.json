@@ -1,0 +1,8 @@
+{
+  "sections": {
+    "main": {
+      "type": "atelier-validation"
+    }
+  },
+  "order": ["main"]
+}

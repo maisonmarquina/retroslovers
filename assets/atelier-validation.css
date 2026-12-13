@@ -1,0 +1,79 @@
+.atelier-validation {
+  display: grid;
+  place-items: start center;
+  min-height: 60vh;
+  padding: clamp(2.4rem, 7vw, 7rem) 1.6rem;
+  background: var(--atelier-paper);
+  color: #2e231f;
+}
+
+.atelier-validation [hidden] {
+  display: none;
+}
+
+.atelier-validation__card {
+  width: min(100%, 56rem);
+  padding: clamp(2.4rem, 5vw, 4.8rem);
+  border: 1px solid var(--atelier-rule);
+  border-top: 4px solid var(--atelier-burgundy);
+  background: #fffbf5;
+}
+
+.atelier-validation__wordmark {
+  margin: 0 0 3rem;
+  color: var(--atelier-burgundy);
+  font: 600 3.6rem/1 var(--atelier-serif);
+  letter-spacing: 0.08em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.atelier-validation__wordmark span {
+  display: block;
+  margin-bottom: 0.8rem;
+  font: 700 1rem/1 var(--atelier-sans);
+  letter-spacing: 0.38em;
+}
+
+.atelier-validation h1 {
+  margin: 0.5rem 0 1rem;
+  color: var(--atelier-burgundy);
+  font: 600 clamp(3.2rem, 6vw, 4.4rem)/1.05 var(--atelier-serif);
+}
+
+.atelier-validation form {
+  margin-top: 2.4rem;
+}
+
+.atelier-validation label {
+  display: block;
+  margin-bottom: 0.4rem;
+  font-weight: 600;
+}
+
+.atelier-validation input,
+.atelier-validation textarea {
+  display: block;
+  width: 100%;
+  margin-bottom: 1.6rem;
+  padding: 0.9rem 1.2rem;
+  border: 1px solid #9c877b;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.atelier-validation button {
+  min-height: 4.4rem;
+  padding: 0.8rem 2rem;
+  border: 1px solid var(--atelier-burgundy);
+  background: var(--atelier-burgundy);
+  color: #fffbf5;
+  font: 600 1.5rem var(--atelier-sans);
+  cursor: pointer;
+}
+
+.atelier-validation button:disabled {
+  opacity: 0.7;
+  cursor: wait;
+}
