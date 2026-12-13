@@ -28,6 +28,36 @@ it.each([
   expect([canvas.width, canvas.height, jpeg.type]).toEqual([...output, 'image/jpeg']);
 });
 
+it('locks a submitted form, ignores cancelled submits and restores the button on back navigation', () => {
+  type Submit = { target: typeof form; defaultPrevented: boolean; preventDefault: () => void; submitter: typeof button };
+  const button = { type: 'submit', disabled: false, textContent: 'Publier' };
+  const attrs = new Set<string>();
+  const form = {
+    method: 'post', elements: Object.assign([button], { namedItem: () => ({ value: 'piece' }) }),
+    setAttribute: (attr: string) => attrs.add(attr), removeAttribute: (attr: string) => attrs.delete(attr)
+  };
+  let submit!: (event: Submit) => void;
+  let pageshow!: (event: { persisted: boolean }) => void;
+  const script = readFileSync(new URL('../public/form-submit.js', import.meta.url), 'utf8');
+  runInNewContext(script, {
+    document: { addEventListener: (_name: string, handler: typeof submit) => { submit = handler; } },
+    window: { addEventListener: (_name: string, handler: typeof pageshow) => { pageshow = handler; } }
+  });
+  const event = { target: form, defaultPrevented: true, preventDefault() { this.defaultPrevented = true; }, submitter: button };
+  submit(event);
+  expect(button.disabled).toBe(false);
+  event.defaultPrevented = false;
+  submit(event);
+  expect(event.defaultPrevented).toBe(false);
+  expect(button).toMatchObject({ disabled: true, textContent: 'Publication…' });
+  expect(attrs.has('data-submitting')).toBe(true);
+  submit(event);
+  expect(event.defaultPrevented).toBe(true);
+  pageshow({ persisted: true });
+  expect(button).toMatchObject({ disabled: false, textContent: 'Publier' });
+  expect(attrs.has('data-submitting')).toBe(false);
+});
+
 describe('Shopify app proxy', () => {
   const secret = 'shared-test-secret';
   const shop = '7v4n16-xg.myshopify.com';

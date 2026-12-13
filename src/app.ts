@@ -41,6 +41,8 @@ export function createApp(db: Pool, config: Config, services = createServices(co
   });
   app.get('/health', async (_req, res) => { await db.query('SELECT 1 FROM atelier_migrations LIMIT 1'); res.send('ok'); });
   app.get('/atelier.css', (_req, res) => res.sendFile(fileURLToPath(new URL('../public/atelier.css', import.meta.url))));
+  const formScript = (_req: Request, res: Response) => res.sendFile(fileURLToPath(new URL('../public/form-submit.js', import.meta.url)));
+  app.get('/form-submit.js', formScript);
   app.post('/webhooks/stripe', express.raw({ type: 'application/json', limit: '256kb' }), async (req, res) => {
     let event;
     try {
@@ -106,7 +108,7 @@ export function createApp(db: Pool, config: Config, services = createServices(co
       try {
         const result = await service.act(view, member, req.body);
         notice = result.notice;
-        extra = result.extra ?? '';
+        extra = result.pieceId ? link(base + '/piece/' + result.pieceId, 'Voir la pièce publiée', true) : result.extra ?? '';
       } catch (error) {
         if (!(error instanceof HttpError)) throw error;
         res.status(error.status);
@@ -116,7 +118,7 @@ export function createApp(db: Pool, config: Config, services = createServices(co
     const content = (member || view === 'worlds') ? await service.render(view, member, csrf, base) :
       '<p>Pour rejoindre ' + esc(brandName) + ', vous devez être connectée à votre compte Shopify.</p>' + link('/account/login', 'Se connecter', true);
     res.send(layout(config.origin, labels[view], extra + content, base, view, notice,
-      member && view === 'worlds' ? base + '/photo-upload.js' : undefined));
+      !member ? [] : view === 'worlds' ? [base + '/photo-upload.js', base + '/form-submit.js'] : [base + '/form-submit.js']));
   }
 
   const proxyMember = (res: Response) => res.locals.proxyMember as string | undefined;
@@ -178,12 +180,14 @@ export function createApp(db: Pool, config: Config, services = createServices(co
     const editor = canEdit ? '<section><h2>Organiser les photos</h2>' +
       form('add-photos', photoFields([piece.photo_url, ...piece.extra_photo_urls]) +
         '<button data-photo-save disabled>Enregistrer les photos</button>', formToken(config.clientSecret, member)) + '</section>' : '';
-    res.send(layout(config.origin, piece.title, pieceDetails(piece) + editor, base, undefined, notice, canEdit ? base + '/photo-upload.js' : undefined));
+    res.send(layout(config.origin, piece.title, pieceDetails(piece) + editor, base, undefined, notice,
+      canEdit ? [base + '/photo-upload.js', base + '/form-submit.js'] : []));
   }
   app.get('/proxy/photo-upload.js', (req, res) => {
     if (!proxyMember(res)) throw new HttpError(403, 'Connectez-vous pour continuer.');
     photoScript(req, res);
   });
+  app.get('/proxy/form-submit.js', formScript);
   app.get('/proxy/invoice/:id', async (req, res) => privatePage(req, res, config.prefix, proxyMember(res), 'invoice', req.params.id));
   const proxyPiece = async (req: Request<{ id: string }>, res: Response) =>
     piecePage(req, res, config.prefix, req.params.id, proxyMember(res));
@@ -200,7 +204,8 @@ export function createApp(db: Pool, config: Config, services = createServices(co
     res.send(layout(config.origin, 'Votre invitation', '<p>Une amie vous invite à découvrir le vestiaire féminin d’' + esc(brandName) + '.</p>' +
       form('accept', field('Prénom', 'first', 'text', 'required maxlength="80" autocomplete="given-name"') +
         field('Nom', 'last', 'text', 'required maxlength="80" autocomplete="family-name"') +
-        field('Adresse e-mail de l’invitation', 'email', 'email', 'required maxlength="254" autocomplete="email"') + button('Accepter l’invitation'))));
+        field('Adresse e-mail de l’invitation', 'email', 'email', 'required maxlength="254" autocomplete="email"') + button('Accepter l’invitation')),
+      undefined, undefined, undefined, ['/form-submit.js']));
   });
   app.post('/invite/:token', async (req, res) => {
     if (req.body?.action !== 'accept') throw new HttpError(400, 'Action indisponible.');
@@ -213,6 +218,7 @@ export function createApp(db: Pool, config: Config, services = createServices(co
 
   if (config.fake) {
     app.get('/dev/:member/photo-upload.js', photoScript);
+    app.get('/dev/:member/form-submit.js', formScript);
     app.get('/dev/photos/:name', (req, res) => {
       const image = services.photos.demo?.(req.path);
       if (!image) throw new HttpError(404, 'Photo introuvable.');

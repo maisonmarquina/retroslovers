@@ -20,6 +20,7 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
   let url: string;
   const config = readConfig({ DEV_FAKE_EXTERNALS: '1' });
   const emails: { email: string; url: string }[] = [];
+  let photoUploads = 0;
   beforeAll(async () => {
     admin = new Pool({ connectionString });
     await admin.query('CREATE SCHEMA ' + schema);
@@ -30,6 +31,8 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
     server = await new Promise<Server>(resolve => {
       const services = createServices(config);
       services.mail.invite = async (email, inviteUrl) => { emails.push({ email, url: inviteUrl }); };
+      const put = services.photos.put;
+      services.photos.put = photo => { photoUploads++; return put(photo); };
       const listener = createApp(db, config, services).listen(0, '127.0.0.1', () => resolve(listener));
     });
     url = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
@@ -50,7 +53,7 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
     request('/dev/' + member + '/' + view, { ...body, _csrf: formToken(config.clientSecret, member) });
   const image = '_9j_4AAQSkZJRgABAQAAAQABAAD_2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL_2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL_wAARCAACAAIDASIAAhEBAxEB_8QAFQABAQAAAAAAAAAAAAAAAAAAAAb_xAAUEAEAAAAAAAAAAAAAAAAAAAAA_8QAFAEBAAAAAAAAAAAAAAAAAAAABv_EABQRAQAAAAAAAAAAAAAAAAAAAAD_2gAMAwEAAhEDEQA_AKcAPK3_2Q';
   const publish = (member: string, title: string, world = 'vintage') =>
-    post(member, 'worlds', { action: 'piece', title, photo: image, world, category: 'outerwear', size: 'FR 38' });
+    post(member, 'worlds', { action: 'piece', title, photo: image, world, category: 'outerwear', size: 'FR 38', submission_id: randomUUID() });
   const address = { street: '1 rue de Test', city: 'Paris', postal: '75001' };
   const individual = { action: 'onboard', kind: 'individual', name: 'Camille Test', birth: '1990-01-01', ...address };
   const company = { action: 'onboard', kind: 'company', name: 'Maison Test', email: 'atelier@example.test',
@@ -97,7 +100,7 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
     const path = '/proxy/worlds?' + signed('11');
     expect((await request(path)).html).toContain('Publier une pièce');
     expect((await request(path, { action: 'piece' })).status).toBe(403);
-    expect((await request(path, { action: 'piece', _csrf: formToken(config.clientSecret, '11'), world: 'vintage', title: 'Manteau', photo: image, category: 'outerwear', size: 'FR 38' })).html).toContain('Pièce publiée.');
+    expect((await request(path, { action: 'piece', _csrf: formToken(config.clientSecret, '11'), world: 'vintage', title: 'Manteau', photo: image, category: 'outerwear', size: 'FR 38', submission_id: randomUUID() })).html).toContain('Pièce publiée.');
     expect((await publish('11', 'Faute', 'signature')).status).toBe(403);
     expect((await publish('3', 'Maison', 'signature')).status).toBe(200);
     expect((await publish('11', 'Jupe', 'selection')).status).toBe(200);
@@ -107,17 +110,52 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
     expect(rows).toEqual([{ world: 'selection' }, { world: 'signature' }, { world: 'vintage' }]);
   });
 
+  it('returns the same piece for repeated and concurrent submissions, without reuploading photos', async () => {
+    const member = '85';
+    const path = '/proxy/worlds?' + signed(member);
+    async function submissionId() {
+      const form = (await request(path)).html;
+      return form.match(/name="submission_id" value="([\da-f-]{36})"/)?.[1] ?? '';
+    }
+    const nonce = await submissionId();
+    const next = await submissionId();
+    expect(next).not.toBe(nonce);
+    const body = { action: 'piece', world: 'vintage', title: 'Publication unique', category: 'outerwear', size: 'FR 38',
+      photo: image, _csrf: formToken(config.clientSecret, member) };
+    const before = photoUploads;
+    expect((await request(path, body)).status).toBe(400);
+    expect((await request(path, { ...body, submission_id: nonce, _csrf: 'wrong' })).status).toBe(403);
+    const results = await Promise.all([request(path, { ...body, submission_id: nonce }),
+      request(path, { ...body, submission_id: nonce.toUpperCase() })]);
+    const { rows: [piece], rowCount } = await db.query('SELECT id FROM pieces WHERE owner_id=$1', [member]);
+    expect(rowCount).toBe(1);
+    expect(photoUploads - before).toBe(1);
+    for (const result of results) {
+      expect(result.status).toBe(200);
+      expect(result.html).toContain('/apps/atelier/piece/' + piece.id + '" target="_top">Voir la pièce publiée');
+    }
+    const replay = await request(path, { ...body, submission_id: nonce, title: 'Autre titre' });
+    expect(replay.status).toBe(200);
+    expect(replay.html).toContain('/apps/atelier/piece/' + piece.id + '" target="_top">Voir la pièce publiée');
+    expect(replay.html).not.toContain('Autre titre');
+    expect(photoUploads - before).toBe(1);
+    expect((await request(path, { ...body, submission_id: next })).status).toBe(200);
+    expect((await db.query('SELECT id FROM pieces WHERE owner_id=$1', [member])).rowCount).toBe(2);
+  });
+
   it('accepts an authenticated JPEG upload, rejects invalid uploads and still displays legacy HTTPS photos', async () => {
     const member = '18';
     const body = { action: 'piece', world: 'vintage', title: 'Photo ajoutée', category: 'outerwear', size: 'FR 38', photo: image,
-      _csrf: formToken(config.clientSecret, member) };
+      _csrf: formToken(config.clientSecret, member), submission_id: randomUUID() };
     const route = '/proxy/worlds?' + signed(member);
     const form = (await request(route)).html;
     expect(form).toContain('Ajouter une photo');
     expect(form).toContain('type="file" accept="image/*"');
     expect(form).toContain('/apps/atelier/photo-upload.js');
+    expect(form).toContain('/apps/atelier/form-submit.js');
     expect(form).not.toContain('Lien HTTPS');
     expect((await request('/proxy/photo-upload.js?' + signed(member))).status).toBe(200);
+    expect((await request('/proxy/form-submit.js?' + signed(member))).status).toBe(200);
     expect((await request('/proxy/worlds?' + signed(''), body)).status).toBe(403);
     expect((await request(route, { ...body, photo: 'https://example.test/upload.jpg' })).status).toBe(400);
     expect((await request(route, { ...body, photo: Buffer.from('<svg/>').toString('base64url') })).status).toBe(400);
@@ -143,7 +181,7 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
     const owner = '19';
     const worldPath = '/proxy/worlds?' + signed(owner);
     const body = new URLSearchParams({ action: 'piece', world: 'vintage', title: 'Galerie vintage', category: 'outerwear', size: 'FR 38',
-      _csrf: formToken(config.clientSecret, owner) });
+      _csrf: formToken(config.clientSecret, owner), submission_id: randomUUID() });
     for (let i = 0; i < 6; i++) body.append('photo', image);
     expect((await request(worldPath, body)).status).toBe(400);
     body.set('photo', image);
@@ -212,7 +250,7 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
   });
 
   it('only allows women’s categories and size pairs in publication, resale and PostgreSQL', async () => {
-    const piece = { action: 'piece', title: 'Robe du soir', photo: image, world: 'selection' };
+    const piece = { action: 'piece', title: 'Robe du soir', photo: image, world: 'selection', submission_id: randomUUID() };
     expect((await post('12', 'worlds', { ...piece, category: 'menswear', size: 'FR 38' })).status).toBe(400);
     expect((await post('12', 'worlds', { ...piece, category: 'dresses', size: 'FR 48' })).status).toBe(400);
     expect((await post('12', 'worlds', { ...piece, category: 'accessories', size: 'XS' })).status).toBe(400);

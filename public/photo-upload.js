@@ -75,7 +75,7 @@ for (const editor of document.querySelectorAll('[data-photo-editor]')) {
     }));
     const slots = items.map(item => item.file ? 'n' + fresh.indexOf(item) : item.slot).join(',');
     if (order) order.value = slots;
-    save.disabled = busy || !items.length || slots === original;
+    save.disabled = form.hasAttribute('data-submitting') || busy || !items.length || slots === original;
     if (picker) picker.disabled = busy || items.length === maxPhotos;
     items.forEach((item, index) => {
       if (!item.caption) {
