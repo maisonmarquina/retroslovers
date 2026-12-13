@@ -23,6 +23,7 @@ function viewFor(value: string): View {
 export function createApp(db: Pool, config: Config, services = createServices(config)) {
   const app = express();
   const service = atelier(db, config, services);
+  const proxySecrets = config.clientSecretPrevious ? [config.clientSecret, config.clientSecretPrevious] : [config.clientSecret];
   const memberWrites = writeLimit(30);
   const inviteWrites = writeLimit(120);
   app.disable('x-powered-by');
@@ -64,7 +65,7 @@ export function createApp(db: Pool, config: Config, services = createServices(co
     const year = /^\/dac7(?:\.csv)?\/?$/i.test(req.path) && query.getAll('year').length === 1 &&
       /^20[2-9]\d$/.test(query.get('year') ?? '');
     if ([...query.keys()].some(key => !proxyParameters.has(key) && !(key === 'year' && year)) ||
-      !verifyProxy(query, config.clientSecret, config.shop, config.prefix)) {
+      !verifyProxy(query, proxySecrets, config.shop, config.prefix)) {
       throw new HttpError(401, 'Requête Shopify non autorisée.');
     }
     const id = query.get('logged_in_customer_id') || '';

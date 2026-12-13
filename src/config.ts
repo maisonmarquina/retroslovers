@@ -7,6 +7,7 @@ export interface Config {
   prefix: string;
   clientId: string;
   clientSecret: string;
+  clientSecretPrevious?: string;
   legacyAccounts: boolean;
   maisonId: string;
   feeBps: number;
@@ -40,6 +41,7 @@ export function readConfig(env = process.env): Config {
   return { fake, origin: origin.origin, shop, prefix: '/apps/atelier',
     clientId: required('SHOPIFY_CLIENT_ID', 'local'),
     clientSecret: required('SHOPIFY_CLIENT_SECRET', 'atelier-local-only'),
+    clientSecretPrevious: env.SHOPIFY_CLIENT_SECRET_PREVIOUS || undefined,
     maisonId: env.MAISON_CUSTOMER_ID || (fake ? '3' : ''), legacyAccounts: env.SHOPIFY_LEGACY_ACCOUNTS === '1',
     feeBps, sellerCountry,
     stripeKey: required('STRIPE_SECRET_KEY', 'sk_test_fake'),
