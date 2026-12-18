@@ -6,6 +6,7 @@ import { atelier, HttpError } from './atelier.js';
 import { brandName } from './brand.js';
 import type { Config } from './config.js';
 import { photoFormLimit } from './photos.js';
+import { photoSyncRoutes, type PhotoSyncPorts } from './photo-sync.js';
 import { annualCsv, annualSales, annualTable } from './reporting.js';
 import { addressLabel, euros, invoiceAmounts, invoiceNumber, legalText } from './sellers.js';
 import { createServices } from './services.js';
@@ -20,7 +21,7 @@ function viewFor(value: string): View {
   return value as View;
 }
 
-export function createApp(db: Pool, config: Config, services = createServices(config)) {
+export function createApp(db: Pool, config: Config, services = createServices(config), photoSync?: PhotoSyncPorts) {
   const app = express();
   const service = atelier(db, config, services);
   const memberWrites = writeLimit(30);
@@ -94,6 +95,8 @@ export function createApp(db: Pool, config: Config, services = createServices(co
     }
     return normalForm(req, res, next);
   });
+
+  photoSyncRoutes(app, db, config, services.photos, photoSync);
 
   async function surface(req: Request, res: Response, view: View, base: string, id?: string) {
     const csrf = id ? formToken(config.clientSecret, id) : undefined;
