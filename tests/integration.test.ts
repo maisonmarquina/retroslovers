@@ -25,8 +25,9 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
   const emails: { email: string; url: string }[] = [];
   let photoUploads = 0;
   const photoLinks: string[] = [];
-  const syncSettings = { gmailPassword: 'fake', jobToken: 'test-job-token'.repeat(3), since: new Date(0) };
-  config.photoSync = syncSettings;
+  config.photoSync = readConfig({ DEV_FAKE_EXTERNALS: '1', PHOTO_SYNC_ENABLED: 'true',
+    GMAIL_APP_PASSWORD: 'fake', PHOTO_SYNC_SINCE: '2026-12-18T00:00:00Z' }).photoSync;
+  let mailboxReads = 0;
   let approvals = 0;
   beforeAll(async () => {
     admin = new Pool({ connectionString });
@@ -41,7 +42,10 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
       const put = services.photos.put;
       services.photos.put = photo => { photoUploads++; return put(photo); };
       const listener = createApp(db, config, services, {
-        async *read() { yield { source: '<incoming@test.invalid>', world: 'Vintage', price_cents: 12500, images: [Buffer.from('image')] }; },
+        async *read() {
+          mailboxReads++;
+          yield { source: '<incoming@test.invalid>', world: 'Vintage', price_cents: 12500, images: [Buffer.from('image')] };
+        },
         async normalize(image) { return image; },
         async send(_config, _card, links) { photoLinks.push(new URL(links.approve).pathname); },
         async publish() { approvals++; return 'https://example.test/products/vintage'; },
@@ -81,10 +85,17 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
   it('intakes a priced photo message once and confirms a signed approval once', async () => {
     expect(parsePhotoSubject('Sélection 45,50 €')).toEqual({ world: 'Selection', price_cents: 4550 });
     expect(parsePhotoSubject('Vintage')).toBeNull();
-    const job = (token: string) => fetch(url + '/jobs/photo-sync', { method: 'POST', headers: { authorization: 'Bearer ' + token } });
-    expect((await job('wrong')).status).toBe(401);
-    expect(await (await job(syncSettings.jobToken)).json()).toMatchObject({ created: 1, mailed: 1 });
-    expect(await (await job(syncSettings.jobToken)).json()).toMatchObject({ created: 0, mailed: 0 });
+    const job = () => fetch(url + '/jobs/photo-sync', { method: 'POST' });
+    const intake = await Promise.all([job(), job()]);
+    expect(intake.map(response => response.status).sort()).toEqual([200, 202]);
+    expect(await intake.find(response => response.status === 200)!.json()).toMatchObject({ created: 1, mailed: 1 });
+    expect(await intake.find(response => response.status === 202)!.json()).toEqual({ message: 'Déjà fait' });
+    await db.query("UPDATE photo_intake_limit SET last_started_at = now() - interval '19 minutes'");
+    expect((await job()).status).toBe(202);
+    expect(mailboxReads).toBe(1);
+    await db.query("UPDATE photo_intake_limit SET last_started_at = now() - interval '20 minutes'");
+    expect(await (await job()).json()).toMatchObject({ created: 0, mailed: 0 });
+    expect(mailboxReads).toBe(2);
     expect(photoLinks).toHaveLength(1);
     const path = photoLinks[0];
     const id = path.split('/')[2];
@@ -120,8 +131,8 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
       WHERE a.grantee=0 OR r.rolname IN ('anon','authenticated','service_role')
     ) AS private FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
     WHERE n.nspname=$1 AND c.relkind='r'`, [schema]);
-    expect(rows).toHaveLength(11);
-    expect(rows).toEqual(Array(11).fill({ rls: true, private: true }));
+    expect(rows).toHaveLength(12);
+    expect(rows).toEqual(Array(12).fill({ rls: true, private: true }));
   });
 
   it('authenticates proxy requests, verifies form CSRF, and enforces Maison-only Signature in app and DB', async () => {

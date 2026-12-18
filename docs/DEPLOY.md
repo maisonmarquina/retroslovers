@@ -15,12 +15,14 @@ Le service web [Render](https://dashboard.render.com/) utilise l’offre **Free*
 
 ### Relève des photos par e-mail
 
-- Laisser `PHOTO_SYNC_ENABLED` désactivé jusqu’à la migration 007 et à la recette.
-  Configurer sur Render `GMAIL_APP_PASSWORD`, `JOB_TOKEN` (32 caractères ou plus), et
+- Laisser `PHOTO_SYNC_ENABLED` désactivé jusqu’aux migrations 007 et 008 et à la recette.
+  Configurer sur Render `GMAIL_APP_PASSWORD` et
   `PHOTO_SYNC_SINCE` (date ISO UTC à partir de laquelle les nouveaux e-mails seront relevés).
-  Configurer le même `JOB_TOKEN` dans les secrets Actions du dépôt.
 - GitHub Actions appelle `POST /jobs/photo-sync` à 07:47 et 18:13 UTC et permet aussi un
-  lancement manuel. Le workflow réessaie si Render dort. Ces heures UTC ne suivent pas l’heure d’été de Paris.
+  lancement manuel. L’endpoint public ne nécessite aucun secret Actions et ne publie rien
+  sur Shopify. Il lance la relève au plus une fois toutes les 20 minutes, même si la relève
+  échoue ; les autres appels renvoient `202`. Le workflow réessaie si Render dort.
+  Ces heures UTC ne suivent pas l’heure d’été de Paris.
 - Mail de recette : envoyer « Vintage 1 » avec un JPEG à la boîte Atelier. Lancer le
   workflow, vérifier la carte, ouvrir son lien : la première page ne change rien.
   Confirmer puis vérifier une seule fiche visible mais épuisée (stock suivi, 0, DENY), même

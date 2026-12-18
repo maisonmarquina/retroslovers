@@ -18,7 +18,7 @@ export interface Config {
   supabaseKey: string;
   sellerCountry: string;
   salesEnabled: boolean;
-  photoSync?: { gmailPassword: string; jobToken: string; since: Date };
+  photoSync?: { gmailPassword: string; since: Date };
 }
 
 export function readConfig(env = process.env): Config {
@@ -38,9 +38,9 @@ export function readConfig(env = process.env): Config {
   const sellerCountry = env.STRIPE_SELLER_COUNTRY || 'FR';
   const since = new Date(env.PHOTO_SYNC_SINCE || '');
   const photoSync = env.PHOTO_SYNC_ENABLED === 'true' ? {
-    gmailPassword: required('GMAIL_APP_PASSWORD'), jobToken: required('JOB_TOKEN'), since
+    gmailPassword: required('GMAIL_APP_PASSWORD'), since
   } : undefined;
-  if (photoSync && (photoSync.jobToken.length < 32 || !Number.isFinite(since.getTime()))) {
+  if (photoSync && !Number.isFinite(since.getTime())) {
     throw new Error('Invalid photo sync configuration');
   }
   if ((!fake && origin.protocol !== 'https:') || !/^https?:$/.test(origin.protocol) ||

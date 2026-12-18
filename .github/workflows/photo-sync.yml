@@ -12,20 +12,19 @@ jobs:
   intake:
     runs-on: ubuntu-latest
     timeout-minutes: 4
-    env:
-      JOB_TOKEN: ${{ secrets.JOB_TOKEN }}
     steps:
       - name: Wake Atelier and run photo intake
         run: |
-          test -n "$JOB_TOKEN" || { echo 'JOB_TOKEN is not configured'; exit 1; }
           url=https://atelier-alba-de-rosa.onrender.com/jobs/photo-sync
           deadline=$((SECONDS + 120))
           while true; do
             status=$(curl --silent --show-error --max-time 65 --output /dev/null --write-out '%{http_code}' \
-              --request POST --header "Authorization: Bearer $JOB_TOKEN" "$url") || status=000
+              --request POST "$url") || status=000
             case "$status" in
               200) echo 'Photo intake completed'; exit 0 ;;
-              401|403|404) echo "Photo intake unavailable (HTTP $status)"; exit 1 ;;
+              202) echo 'Photo intake already ran or is in progress'; exit 0 ;;
+              000|502|503|504) ;;
+              *) echo "Photo intake failed (HTTP $status)"; exit 1 ;;
             esac
             if [ "$SECONDS" -ge "$deadline" ]; then
               echo "Photo intake did not complete (HTTP $status)"; exit 1

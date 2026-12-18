@@ -33,17 +33,24 @@ export function photoSyncRoutes(app: Express, db: Pool, config: Config, photos: 
   if (!settings) return;
   const ports = overrides ?? { read: readPhotoMail, send: sendPhotoCard, normalize: normalizePhoto, publish: photoPublisher(config) };
   const path = (id: string, action: Action) => '/photo-approval/' + id + '/' + action + '/' + photoSignature(config.clientSecret, id, action);
-  app.post('/jobs/photo-sync', async (req, res) => {
-    if (!safeEqual(req.get('authorization') ?? '', 'Bearer ' + settings.jobToken)) { res.sendStatus(401); return; }
+  app.post('/jobs/photo-sync', async (_req, res) => {
+    const skipped = () => res.status(202).json({ message: 'Déjà fait' });
     const lock = await db.connect();
     try {
       if (!(await lock.query('SELECT pg_try_advisory_lock(750047) AS locked')).rows[0].locked) {
-        res.sendStatus(409);
+        skipped();
         return;
       }
       try {
+        const claim = await lock.query(`INSERT INTO photo_intake_limit (singleton, last_started_at) VALUES (true, now())
+          ON CONFLICT (singleton) DO UPDATE SET last_started_at = EXCLUDED.last_started_at
+          WHERE photo_intake_limit.last_started_at <= EXCLUDED.last_started_at - interval '20 minutes'`);
+        if (!claim.rowCount) {
+          skipped();
+          return;
+        }
         let created = 0, mailed = 0, failed = 0;
-        const processed = new Set<string>((await db.query<{ source: string }>('SELECT source FROM photo_proposals')).rows.map(row => row.source));
+        const processed = new Set<string>((await lock.query<{ source: string }>('SELECT source FROM photo_proposals')).rows.map(row => row.source));
         for await (const mail of ports.read(settings.gmailPassword, settings.since, processed)) {
           if (processed.has(mail.source)) continue;
           const keys = { Vintage: ['VIN-', 'photo_vintage_sku'], Selection: ['SEL-', 'photo_selection_sku'] };
@@ -55,7 +62,7 @@ export function photoSyncRoutes(app: Express, db: Pool, config: Config, photos: 
             urls.push(await photos.put(jpeg));
           }
           if (!urls.length) continue;
-          const result = await db.query(`WITH number AS (SELECT nextval($4::regclass)::text AS n)
+          const result = await lock.query(`WITH number AS (SELECT nextval($4::regclass)::text AS n)
             INSERT INTO photo_proposals (id, source, sku, title, price_cents, world, photos)
             SELECT $1::uuid, $2, $3 || lpad(n, greatest(3, length(n)), '0'), $5, $6::integer, $7, $8::text[] FROM number
             ON CONFLICT (source) DO NOTHING`,
@@ -64,13 +71,13 @@ export function photoSyncRoutes(app: Express, db: Pool, config: Config, photos: 
           created += result.rowCount ?? 0;
           processed.add(mail.source);
         }
-        const cards = await db.query<Proposal>(`SELECT * FROM photo_proposals WHERE notify AND mailed_at IS NULL
+        const cards = await lock.query<Proposal>(`SELECT * FROM photo_proposals WHERE notify AND mailed_at IS NULL
           AND status='pending' ORDER BY created_at LIMIT 12`);
         for (const card of cards.rows) {
           const links = { approve: config.origin + path(card.id, 'approve'), edit: config.origin + path(card.id, 'edit'),
             refuse: config.origin + path(card.id, 'refuse') };
           await ports.send(config, card, links);
-          await db.query('UPDATE photo_proposals SET mailed_at=now() WHERE id=$1', [card.id]);
+          await lock.query('UPDATE photo_proposals SET mailed_at=now() WHERE id=$1', [card.id]);
           mailed++;
         }
         res.json({ created, mailed, invalidPhotos: failed });
