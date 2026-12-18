@@ -122,7 +122,8 @@ export function photoSyncRoutes(app: Express, db: Pool, config: Config, photos: 
   app.post(route, async (req, res) => {
     const { id, action } = checked(req);
     const requestOrigin = req.get('origin');
-    if ((requestOrigin && requestOrigin !== config.origin) || req.get('sec-fetch-site') === 'cross-site') {
+    if ((requestOrigin && requestOrigin !== 'null' && requestOrigin !== config.origin) ||
+        req.get('sec-fetch-site') === 'cross-site') {
       throw new HttpError(403, 'Requête non autorisée.');
     }
     const card = await transaction(db, async client => {

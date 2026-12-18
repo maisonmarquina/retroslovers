@@ -102,8 +102,13 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
     expect(path).toContain(photoSignature(config.clientSecret, id, 'approve'));
     expect((await request(path.replace('/approve/', '/refuse/'))).status).toBe(404);
     expect((await request(path)).html).toContain('Publier la fiche');
+    const chromeHeaders = { origin: 'null', 'sec-fetch-site': 'same-origin',
+      'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' };
+    expect((await request(path.replace('/approve/', '/refuse/'), {}, chromeHeaders)).status).toBe(404);
+    expect((await request(path, {}, { ...chromeHeaders, 'sec-fetch-site': 'cross-site' })).status).toBe(403);
+    expect((await request(path, {}, { ...chromeHeaders, origin: 'https://other.example' })).status).toBe(403);
     expect(approvals).toBe(0);
-    const replies = await Promise.all([request(path, {}), request(path, {})]);
+    const replies = await Promise.all([request(path, {}, chromeHeaders), request(path, {})]);
     expect(replies.every(reply => reply.status === 200 && reply.html.includes('Publiée'))).toBe(true);
     expect(approvals).toBe(1);
   });
