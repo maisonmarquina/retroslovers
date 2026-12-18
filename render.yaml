@@ -41,3 +41,9 @@ services:
         sync: false
       - key: RESEND_FROM
         sync: false
+      - key: PHOTO_SYNC_ENABLED
+        sync: false
+      - key: PHOTO_SYNC_SINCE
+        sync: false
+      - key: GMAIL_APP_PASSWORD
+        sync: false

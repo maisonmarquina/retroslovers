@@ -1,0 +1,33 @@
+name: Photo intake
+on:
+  schedule:
+    - cron: '47 7 * * *'
+    - cron: '13 18 * * *'
+  workflow_dispatch:
+
+permissions: {}
+concurrency: atelier-photo-sync
+
+jobs:
+  intake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Wake Atelier and run photo intake
+        run: |
+          url=https://atelier-alba-de-rosa.onrender.com/jobs/photo-sync
+          deadline=$((SECONDS + 120))
+          while true; do
+            status=$(curl --silent --show-error --max-time 65 --output /dev/null --write-out '%{http_code}' \
+              --request POST "$url") || status=000
+            case "$status" in
+              200) echo 'Photo intake completed'; exit 0 ;;
+              202) echo 'Photo intake already ran or is in progress'; exit 0 ;;
+              000|502|503|504) ;;
+              *) echo "Photo intake failed (HTTP $status)"; exit 1 ;;
+            esac
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "Photo intake did not complete (HTTP $status)"; exit 1
+            fi
+            sleep 8
+          done

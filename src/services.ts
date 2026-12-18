@@ -56,7 +56,7 @@ function verifyShopifyId(gid: string) {
   return id;
 }
 
-function shopify(config: Config): Shopify {
+export function shopifyAdmin(config: Config) {
   const base = 'https://' + config.shop;
   let access: { token: string; until: number } | undefined;
   let pending: Promise<string> | undefined;
@@ -86,6 +86,11 @@ function shopify(config: Config): Shopify {
     if (!result.data || result.errors?.length) throw new Error('Shopify Admin GraphQL request failed');
     return result.data;
   }
+  return graph;
+}
+
+function shopify(config: Config): Shopify {
+  const graph = shopifyAdmin(config);
   return {
     async products() {
       const result = await graph<{ products: { nodes: Array<{ id: string; title: string; onlineStoreUrl: string | null; featuredImage: { url: string } | null }> } }>(

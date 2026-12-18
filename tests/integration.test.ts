@@ -8,6 +8,9 @@ import { createApp } from '../src/app.js';
 import { readConfig } from '../src/config.js';
 import { migrate } from '../src/db.js';
 import { photoFormLimit, photoRevision } from '../src/photos.js';
+import { photoSignature } from '../src/photo-sync.js';
+import { parsePhotoSubject } from '../src/photo-mail.js';
+import { photoPublisher } from '../src/photo-shopify.js';
 import { formToken, tokenHash } from '../src/security.js';
 import { createServices } from '../src/services.js';
 
@@ -21,6 +24,11 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
   const config = readConfig({ DEV_FAKE_EXTERNALS: '1' });
   const emails: { email: string; url: string }[] = [];
   let photoUploads = 0;
+  const photoLinks: string[] = [];
+  config.photoSync = readConfig({ DEV_FAKE_EXTERNALS: '1', PHOTO_SYNC_ENABLED: 'true',
+    GMAIL_APP_PASSWORD: 'fake', PHOTO_SYNC_SINCE: '2026-12-18T00:00:00Z' }).photoSync;
+  let mailboxReads = 0;
+  let approvals = 0;
   beforeAll(async () => {
     admin = new Pool({ connectionString });
     await admin.query('CREATE SCHEMA ' + schema);
@@ -33,7 +41,15 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
       services.mail.invite = async (email, inviteUrl) => { emails.push({ email, url: inviteUrl }); };
       const put = services.photos.put;
       services.photos.put = photo => { photoUploads++; return put(photo); };
-      const listener = createApp(db, config, services).listen(0, '127.0.0.1', () => resolve(listener));
+      const listener = createApp(db, config, services, {
+        async *read() {
+          mailboxReads++;
+          yield { source: '<incoming@test.invalid>', world: 'Vintage', price_cents: 12500, images: [Buffer.from('image')] };
+        },
+        async normalize(image) { return image; },
+        async send(_config, _card, links) { photoLinks.push(new URL(links.approve).pathname); },
+        async publish() { approvals++; return 'https://example.test/products/vintage'; },
+      }).listen(0, '127.0.0.1', () => resolve(listener));
     });
     url = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
   });
@@ -66,6 +82,37 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
         .map(([key, value]) => key + '=' + value).join('')).digest('hex') });
   };
 
+  it('intakes a priced photo message once and confirms a signed approval once', async () => {
+    expect(parsePhotoSubject('Sélection 45,50 €')).toEqual({ world: 'Selection', price_cents: 4550 });
+    expect(parsePhotoSubject('Vintage')).toBeNull();
+    const job = () => fetch(url + '/jobs/photo-sync', { method: 'POST' });
+    const intake = await Promise.all([job(), job()]);
+    expect(intake.map(response => response.status).sort()).toEqual([200, 202]);
+    expect(await intake.find(response => response.status === 200)!.json()).toMatchObject({ created: 1, mailed: 1 });
+    expect(await intake.find(response => response.status === 202)!.json()).toEqual({ message: 'Déjà fait' });
+    await db.query("UPDATE photo_intake_limit SET last_started_at = now() - interval '19 minutes'");
+    expect((await job()).status).toBe(202);
+    expect(mailboxReads).toBe(1);
+    await db.query("UPDATE photo_intake_limit SET last_started_at = now() - interval '20 minutes'");
+    expect(await (await job()).json()).toMatchObject({ created: 0, mailed: 0 });
+    expect(mailboxReads).toBe(2);
+    expect(photoLinks).toHaveLength(1);
+    const path = photoLinks[0];
+    const id = path.split('/')[2];
+    expect(path).toContain(photoSignature(config.clientSecret, id, 'approve'));
+    expect((await request(path.replace('/approve/', '/refuse/'))).status).toBe(404);
+    expect((await request(path)).html).toContain('Publier la fiche');
+    const chromeHeaders = { origin: 'null', 'sec-fetch-site': 'same-origin',
+      'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' };
+    expect((await request(path.replace('/approve/', '/refuse/'), {}, chromeHeaders)).status).toBe(404);
+    expect((await request(path, {}, { ...chromeHeaders, 'sec-fetch-site': 'cross-site' })).status).toBe(403);
+    expect((await request(path, {}, { ...chromeHeaders, origin: 'https://other.example' })).status).toBe(403);
+    expect(approvals).toBe(0);
+    const replies = await Promise.all([request(path, {}, chromeHeaders), request(path, {})]);
+    expect(replies.every(reply => reply.status === 200 && reply.html.includes('Publiée'))).toBe(true);
+    expect(approvals).toBe(1);
+  });
+
   it('enforces proxy auth before body parsing and limits writes per signed member', async () => {
     expect((await request('/proxy/resale', { unused: 'x'.repeat(20_000) })).status).toBe(401);
     expect((await request('/proxy/worlds?' + signed('11', { unknown: '1' }))).status).toBe(401);
@@ -89,8 +136,8 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
       WHERE a.grantee=0 OR r.rolname IN ('anon','authenticated','service_role')
     ) AS private FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
     WHERE n.nspname=$1 AND c.relkind='r'`, [schema]);
-    expect(rows).toHaveLength(9);
-    expect(rows).toEqual(Array(9).fill({ rls: true, private: true }));
+    expect(rows).toHaveLength(12);
+    expect(rows).toEqual(Array(12).fill({ rls: true, private: true }));
   });
 
   it('authenticates proxy requests, verifies form CSRF, and enforces Maison-only Signature in app and DB', async () => {
@@ -413,4 +460,52 @@ describe.skipIf(!connectionString)('Atelier HTTP and PostgreSQL', () => {
     await db.query("UPDATE invites SET expires_at=now()-interval '1 second' WHERE token_hash=$1", [tokenHash(expired.split('/').at(-1)!)]);
     expect((await request(expired)).status).toBe(410);
   });
+});
+
+it('creates an approved Shopify photo product as a tracked zero-stock draft before publishing it', async () => {
+  const config = readConfig({ DEV_FAKE_EXTERNALS: '1', SALES_ENABLED: 'false' });
+  const connection = <T>(nodes: T[]) => ({ nodes, pageInfo: { hasNextPage: false } });
+  const media: { id: string; alt: string; status: string }[] = [];
+  const product = { id: 'product', handle: 'photo-test', title: 'Veste', tags: ['Vintage', 'Women'], status: 'DRAFT',
+    publishedOnPublication: false, media: connection(media), collections: connection<{ id: string }>([]),
+    variants: connection([{ id: 'variant', sku: 'VIN-010', price: '1.00', inventoryPolicy: 'DENY',
+      inventoryQuantity: 0, availableForSale: false, inventoryItem: { tracked: true, inventoryLevels: connection([
+        { location: { id: 'location' }, quantities: [{ quantity: 0 }] },
+      ]) } }]) };
+  let created = false;
+  const graph = async <T>(query: string, input: any): Promise<T> => {
+    if (query.includes('currencyCode')) return { shop: { currencyCode: 'EUR' }, publications: connection([{ id: 'online', name: 'Online Store' }]),
+      locations: connection([{ id: 'location', isActive: true }]), collectionByHandle: { id: 'vintage', ruleSet: null } } as T;
+    if (query.includes('productByIdentifier')) return { productByIdentifier: created ? product : null } as T;
+    if (query.includes('productSet')) {
+      expect(input.input).toMatchObject({ status: 'DRAFT', variants: [{ inventoryPolicy: 'DENY',
+        inventoryItem: { tracked: true }, inventoryQuantities: [{ locationId: 'location', quantity: 0 }] }] });
+      created = true;
+      return { productSet: { userErrors: [] } } as T;
+    }
+    if (query.includes('collectionAddProducts')) {
+      product.collections.nodes.push({ id: 'vintage' });
+      return { collectionAddProducts: { userErrors: [] } } as T;
+    }
+    if (query.includes('productUpdate')) {
+      if (input.media?.length) for (const photo of input.media) media.push({ id: 'photo', alt: photo.alt, status: 'READY' });
+      if (input.product.status) product.status = input.product.status;
+      return { productUpdate: { userErrors: [] } } as T;
+    }
+    if (query.includes('publishablePublish')) {
+      expect(product.status).toBe('ACTIVE');
+      expect(media).toHaveLength(1);
+      product.publishedOnPublication = true;
+      return { publishablePublish: { userErrors: [] } } as T;
+    }
+    throw new Error('Unexpected Shopify request');
+  };
+  const publish = photoPublisher(config, graph);
+  const card = { id: randomUUID(), sku: 'VIN-010', title: 'Veste', world: 'Vintage' as const, price_cents: 100,
+    photos: [config.supabaseUrl + '/storage/v1/object/public/atelier-photos/one.jpg'], existing_product: null,
+    status: 'pending' as const, published_url: null };
+  const run = () => publish(card, async () => { throw new Error('New product should not need backup'); });
+  expect(await run()).toContain('/products/photo-test');
+  expect(await run()).toContain('/products/photo-test');
+  expect(media).toHaveLength(1);
 });

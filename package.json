@@ -2,7 +2,9 @@
   "name": "atelier-marquina",
   "private": true,
   "type": "module",
-  "engines": { "node": "20.x" },
+  "engines": {
+    "node": "20.x"
+  },
   "scripts": {
     "dev": "tsx watch --env-file=.env src/server.ts",
     "build": "tsc",
@@ -13,6 +15,22 @@
     "test:integration": "vitest run tests/integration.test.ts",
     "typecheck": "tsc --noEmit"
   },
-  "dependencies": { "express": "^5.1.0", "pg": "^8.16.0", "stripe": "^18.5.0" },
-  "devDependencies": { "@types/express": "^5.0.0", "@types/node": "^20.19.0", "@types/pg": "^8.15.0", "tsx": "^4.20.0", "typescript": "^5.9.0", "vitest": "^4.1.12" }
+  "dependencies": {
+    "express": "^5.1.0",
+    "heic-decode": "^2.1.0",
+    "imapflow": "^2.15.0",
+    "mailparser": "^3.15.5",
+    "pg": "^8.16.0",
+    "sharp": "^0.35.6",
+    "stripe": "^18.5.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "@types/mailparser": "^3.9.0",
+    "@types/node": "^20.19.0",
+    "@types/pg": "^8.15.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0",
+    "vitest": "^4.1.12"
+  }
 }

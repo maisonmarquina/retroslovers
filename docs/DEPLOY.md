@@ -13,6 +13,28 @@ Le service web [Render](https://dashboard.render.com/) utilise l’offre **Free*
 | Stripe | Compte Stripe plateforme avec **Connect Express** et paiements de destination autorisés pour les vendeuses du pays configuré (par défaut `STRIPE_SELLER_COUNTRY=FR`). Renseigner `STRIPE_SECRET_KEY` (clé secrète du mode choisi) et `STRIPE_WEBHOOK_SECRET` (signature du point de terminaison du même mode). Le taux de plateforme `PLATFORM_FEE_BPS` est en points de base (500 = 5 %, hors frais Stripe). |
 | Resend | Compte Resend, domaine d’envoi vérifié (DNS), clé d’envoi `RESEND_API_KEY` et expéditeur `RESEND_FROM` (ex. `Atelier Alba De Rosa <invitation@votre-domaine.fr>`). Mettre à jour le nom d’expéditeur si la valeur est déjà configurée. |
 
+### Relève des photos par e-mail
+
+- Laisser `PHOTO_SYNC_ENABLED` désactivé jusqu’aux migrations 007 et 008 et à la recette.
+  Configurer sur Render `GMAIL_APP_PASSWORD` et
+  `PHOTO_SYNC_SINCE` (date ISO UTC à partir de laquelle les nouveaux e-mails seront relevés).
+- GitHub Actions appelle `POST /jobs/photo-sync` à 07:47 et 18:13 UTC et permet aussi un
+  lancement manuel. L’endpoint public ne nécessite aucun secret Actions et ne publie rien
+  sur Shopify. Il lance la relève au plus une fois toutes les 20 minutes, même si la relève
+  échoue ; les autres appels renvoient `202`. Le workflow réessaie si Render dort.
+  Ces heures UTC ne suivent pas l’heure d’été de Paris.
+- Mail de recette : envoyer « Vintage 1 » avec un JPEG à la boîte Atelier. Lancer le
+  workflow, vérifier la carte, ouvrir son lien : la première page ne change rien.
+  Confirmer puis vérifier une seule fiche visible mais épuisée (stock suivi, 0, DENY), même
+  après un second clic. Retirer ensuite la fiche de recette et sa ligne de proposition.
+- Pour importer des propositions historiques sans envoyer de carte : après migration,
+  exécuter `node dist/import-photo-proposals.js /chemin/manifest.json` avec l’environnement de l’app.
+  Le manifeste contient un tableau `{sku,title,price,world,photos,existing_product?}` ; les
+  chemins photos sont relatifs au fichier et `existing_product` est un GID Shopify.
+  Le job ignore ces propositions tant que la colonne `notify` reste à `false`.
+  Activer `notify` uniquement lorsque le renvoi a été autorisé. Les nouvelles fiches photo restent
+  épuisées, même si la revente Atelier est réactivée ; la remise en stock est une opération distincte.
+
 Ne partager les secrets qu’avec les gestionnaires Render/Coffre de l’équipe, pas dans GitHub ou dans les logs.
 
 ### Photos des pièces
